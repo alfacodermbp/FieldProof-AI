@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FieldProof AI</string>
+    <string name="tagline">See. Verify. Act.</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_title_brand">FieldProof AI</string>
+    <string name="onboarding_body_brand">See. Verify. Act.\nAn intelligent inspection assistant for your business.</string>
+    <string name="onboarding_title_offline">Offline Intelligence</string>
+    <string name="onboarding_body_offline">All processing happens on your device. Your data never leaves your phone.</string>
+    <string name="onboarding_title_camera">Camera Access</string>
+    <string name="onboarding_body_camera">FieldProof uses your camera to scan barcodes and capture inspection evidence.</string>
+    <string name="onboarding_title_engine">Local AI Engine</string>
+    <string name="onboarding_body_engine">Connect an on-device AI model to unlock intelligent inspection guidance.</string>
+    <string name="onboarding_cta_continue">Continue</string>
+    <string name="onboarding_cta_start">Start Inspecting</string>
+
+    <!-- Home -->
+    <string name="home_new_inspection">+ New Inspection</string>
+    <string name="home_recent_activity">Recent activity</string>
+    <string name="home_no_inspections">No inspections yet</string>
+    <string name="home_no_inspections_sub">Start your first inspection to see it here.</string>
+    <string name="home_engine_ready">Engine ready</string>
+    <string name="home_engine_unavailable">Engine unavailable</string>
+    <string name="home_offline_mode">Offline mode</string>
+
+    <!-- Camera -->
+    <string name="camera_permission_title">Camera access required</string>
+    <string name="camera_permission_body">FieldProof needs your camera to scan barcodes and capture inspection evidence.</string>
+    <string name="camera_permission_grant">Grant camera access</string>
+    <string name="camera_finish">Finish inspection</string>
+    <string name="camera_ai_unavailable">AI engine unavailable — connect in Dev Lab</string>
+
+    <!-- Agent -->
+    <string name="agent_unavailable_title">AI Engine Unavailable</string>
+    <string name="agent_unavailable_body">Connect an on-device AI model in Device Lab to unlock intelligent inspection guidance.</string>
+    <string name="agent_action_confirm">Confirm</string>
+    <string name="agent_action_correct">Correct</string>
+    <string name="agent_action_rescan">Rescan</string>
+    <string name="agent_action_skip">Skip</string>
+
+    <!-- Report -->
+    <string name="report_verified">VERIFIED</string>
+    <string name="report_export_pdf">Export PDF</string>
+    <string name="report_share">Share</string>
+    <string name="report_ai_unavailable">AI recommendations unavailable — connect engine in Dev Lab</string>
+
+    <!-- Dev Lab -->
+    <string name="devlab_inference_latency">Inference latency</string>
+    <string name="devlab_ocr_latency">OCR latency</string>
+    <string name="devlab_barcode_latency">Barcode latency</string>
+    <string name="devlab_free_memory">Free memory</string>
+    <string name="devlab_total_memory">Total memory</string>
+    <string name="devlab_execution_mode">Execution mode</string>
+    <string name="devlab_thermal_status">Thermal status</string>
+    <string name="devlab_benchmark">Run Benchmark</string>
+    <string name="devlab_benchmark_running">Running…</string>
+    <string name="devlab_engine_note">Connect an on-device AI model to enable benchmarking.</string>
+
+    <!-- Settings -->
+    <string name="settings_theme">Theme</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_reduced_motion">Reduced motion</string>
+    <string name="settings_offline_only">Offline only</string>
+    <string name="settings_clear_data">Clear all local data</string>
+    <string name="settings_version">Version</string>
+
+    <!-- Common -->
+    <string name="action_back">Back</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="label_unavailable">—</string>
+    <string name="label_sample_mode">Sample manifest — demo mode</string>
+    <string name="offline_banner">Offline — all data is local</string>
+</resources>

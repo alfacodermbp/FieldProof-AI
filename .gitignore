@@ -1,0 +1,39 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+*/build/
+captures/
+
+# Local SDK configuration
+local.properties
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+.navigation/
+*.hprof
+
+# Compiled packages & native build artifacts
+*.apk
+*.ap_
+*.aab
+*.dex
+.cxx/
+.externalNativeBuild/
+
+# On-device model weights (never commit multi-GB weights)
+*.litertlm
+*.tflite
+*.task
+*.bin
+*.gguf
+*.part
+
+# Keystores & secrets
+*.jks
+*.keystore
+
+# OS generated
+.DS_Store
+Thumbs.db
