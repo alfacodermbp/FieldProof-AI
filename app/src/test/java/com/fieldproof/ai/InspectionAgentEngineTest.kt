@@ -65,4 +65,36 @@ class InspectionAgentEngineTest {
         assertEquals(AgentActionType.LOG_DISCREPANCY_ACTION, outcome.action.actionType)
         assertTrue(outcome.logEntry.summary.contains("reverted cleanly", ignoreCase = true))
     }
+
+    @Test
+    fun `prioritizes critical expiry mismatch ahead of unexpected or warning discrepancies`() = runTest {
+        val multiIssueContext = InspectionContext(
+            inspectionId = "insp-prio",
+            manifest = Manifest(
+                id = "m-prio",
+                name = "Priority Warehouse",
+                items = listOf(
+                    InventoryItem("SKU-EXPIRED", "Sterile Dressing", "8901030895517", expectedQty = 4, observedQty = 4, batchNumber = "B1", expiryDate = "2020-01-01", imageUri = "/ev/exp.jpg", humanConfirmed = false)
+                ),
+                importedAt = Instant.now(),
+                source = ManifestSource.CSV_IMPORT
+            ),
+            observations = listOf(
+                ScanObservation("obs-unexp", "insp-prio", "5901234123457", null, "/ev/u.jpg", "UNEXPECTED-590", 2, Instant.now()),
+                ScanObservation("obs-exp", "insp-prio", "8901030895517", "2020-01-01", "/ev/exp.jpg", "SKU-EXPIRED", 4, Instant.now())
+            ),
+            discrepancies = emptyList()
+        )
+
+        val outcome = engine.decideNextStep(
+            context = multiIssueContext,
+            sopLookup = sopLookup,
+            llmProvider = null,
+            localLlmAvailable = false
+        )
+
+        assertEquals(AgentActionType.VERIFY_BATCH_OR_EXPIRY, outcome.action.actionType)
+        assertEquals("SKU-EXPIRED", outcome.action.targetSku)
+        assertTrue(outcome.action.explanation.contains("Priority #1", ignoreCase = true))
+    }
 }

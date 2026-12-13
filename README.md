@@ -10,20 +10,21 @@ Submitted for **iQOO Builders Cup India Edition 2026 — Productivity Track**.
 
 ## Evaluator Quick Summary
 
-- **Problem**: Small warehouses, retail backrooms, and pharmacy stockists face unreliable basements/dead zones where cloud SaaS scanners drop out and manual spreadsheets lose photographic proof, batch/expiry checks, and SOP compliance.
-- **Solution**: FieldProof AI turns an Android `8.0+` smartphone into an offline inspection terminal uniting CameraX ROI barcode/OCR capture, deterministic Kotlin discrepancy verification, SQLite FTS4 SOP citation retrieval, optional on-device `LiteRT-LM` reasoning, and local multi-page PDF audit reports.
-- **Three Key Differentiators**:
-  1. **Deterministic Inventory Truth + Bounded AI**: Pure Kotlin rules (`VerificationEngine`) calculate missing, unexpected, quantity-mismatch, batch, and expiry discrepancies independently; the optional LLM cannot alter verified counts or override facts.
-  2. **Physical-World Prompt Security (`PromptSecurityGuard`)**: Scanned OCR label text and imported SOP chunks are wrapped inside `<untrusted_data>` isolation bounds and validated against strict SKU, evidence-ID, and `AgentActionType` allowlists.
-  3. **Explicit Execution Modes & Thermal Resilience**: Clearly distinguishes downloaded vs loaded vs `RULES_ONLY` modes, dynamically dropping frame rate and suspending optional LLM inference / animations under `SEVERE`+ `PowerManager` thermal states.
-- **Mobile Hardware Utilisation**: CameraX (`Preview`, `ImageCapture`, `ImageAnalysis` with ROI crop, torch, tap-to-focus, and `ON_PAUSE` release), bundled ML Kit Barcode `17.3.0` + Latin OCR `16.0.1`, `LiteRT-LM` (`0.10.2`) GPU/CPU execution on 64-bit (`arm64-v8a` / `x86_64`), and `PdfDocument` + `FileProvider` offline export.
-- **Verified Implementation Status (Current Audit)**:
-  - `23 / 23` JVM unit tests passing across 9 suites (`0` failures, `0` errors, `0` skipped)
-  - `lintDebug`: `0` Fatal, `0` Errors (`128` Warnings, `3` Info)
-  - `assembleDebug`: **PASS** (`126.47 MB`) | `assembleRelease`: **PASS** (`107.60 MB`, R8 minified with `proguard-rules.pro`)
-  - **Physical Hardware Note**: Core dashboard, History, SOP Library, Settings, and Dev Lab model load (`Qwen3 0.6B INT4`, GPU backend, `278 ms` cold start, `17 ms` barcode latency, `70 ms` camera analysis) were observed on **OnePlus 9 Pro (`LE2121`)**; full end-to-end physical optical scan, OCR timing, and generated LLM text inference remain pending on-device interactive capture in the current workspace.
-- **Quick-Start & Sample Fixtures**: Use [samples/sample_manifest.csv](samples/sample_manifest.csv), machine-verified EAN-13 barcode PNGs in [samples/barcodes/](samples/barcodes/), [samples/sample_sop.txt](samples/sample_sop.txt), and expected calculations in [samples/EXPECTED_RESULTS.md](samples/EXPECTED_RESULTS.md).
-- **Core Documentation**: [Idea Proposal (Round 1)](docs/IDEA_PROPOSAL.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing & Evidence](docs/TESTING.md) · [Feature Status](docs/FEATURE_STATUS.md) · [Benchmarks](docs/BENCHMARKS.md)
+- **PROBLEM**: Manual inventory verification causes missing stock, counting errors and delayed corrective actions.
+- **SOLUTION**: An offline-first smartphone inspection agent combining computer vision, deterministic stock verification and evidence-grounded local AI.
+- **KEY DIFFERENTIATOR**: Deterministic inventory truth + autonomous next-action recommendations + local SOP reasoning + thermal-aware mobile execution.
+
+### Why FieldProof AI
+1. **Deterministic Inventory Truth**: Pure Kotlin rules (`VerificationEngine`) calculate missing, unexpected, quantity-mismatch (shortfall/excess), batch, and expiry discrepancies independently; optional LLM reasoning cannot alter counts or suppress discrepancies.
+2. **Physical-World Prompt Security**: OCR label text and SOP clauses are isolated inside `<untrusted_data>` bounds (`PromptSecurityGuard`) and validated against strict SKU, evidence-ID, and `AgentActionType` allowlists.
+3. **Thermal-Aware & Offline-First Hardware Utilisation**: CameraX (`Preview`, `ImageCapture`, `ImageAnalysis` with ROI crop, torch, and `ON_PAUSE` release), bundled ML Kit Barcode `17.3.0` + OCR `16.0.1`, optional 64-bit `LiteRT-LM` (`0.10.2`) GPU/CPU execution with `RULES_ONLY` fallback, and offline A4 `PdfDocument` + `FileProvider` sharing (`allowBackup="false"`).
+
+### Verified Status & Quick Links
+- **JVM Unit Tests**: `24 / 24` passing across 9 suites (`0` failures, `0` errors, `0` skipped)
+- **Android Lint & Builds**: `lintDebug` (`0` Fatal / `0` Errors) · `assembleDebug` (`126.62 MB`) · `assembleRelease` (`107.60 MB`, unsigned R8)
+- **Hardware Telemetry Snapshot (OnePlus 9 Pro `LE2121`)**: Core Hub, History, SOP Library, Settings, and `Qwen3 0.6B INT4` (`585 MB`, GPU `Local LLM Loaded & Ready`, `278 ms` cold start, `17 ms` barcode latency, `70 ms` camera analysis) captured on hardware; full interactive optical scan, OCR latency, and live token generation telemetry remain pending connected device capture.
+- **Reproducible Demo & Samples**: [Demo Guide](docs/DEMO_GUIDE.md) · [Sample CSV](samples/sample_manifest.csv) · [Verified EAN-13 PNGs](samples/barcodes/) · [Sample SOP](samples/sample_sop.txt) · [Expected Outcomes](samples/EXPECTED_RESULTS.md)
+- **Docs**: [Round 1 Idea Proposal](docs/IDEA_PROPOSAL.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing & Evidence](docs/TESTING.md) · [Feature Status](docs/FEATURE_STATUS.md) · [Benchmarks](docs/BENCHMARKS.md)
 
 ---
 

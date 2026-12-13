@@ -18,7 +18,7 @@ Last updated: 2026-12-14
 | Deterministic Verification Engine (`VerificationEngine`) | Implemented & Tested | Verified by `VerificationEngineTest` (`3/3` passing) + `CameraWorkflowTest` (`1/1`) |
 | On-Device LLM Runtime (`LiteRT-LM`) | Experimental — Inference Output Pending | `liblitertlm_jni.so` packaged for 64-bit `arm64-v8a` & `x86_64`; `Qwen3 0.6B INT4` observed `Loaded & Ready` (`GPU`, `585 MB`) on OnePlus 9 Pro; token generation latency pending live benchmark tap |
 | Local SOP RAG (`RoomSopRepository` + SQLite `FTS4`) | Implemented & Tested | Verified by `SopChunkerAndSearchTest` (`2/2` passing) & `samples/sample_sop.txt` |
-| Bounded Agentic Engine (`InspectionAgentEngine`) | Implemented & Tested | Verified by `InspectionAgentEngineTest` (`2/2` passing) with deterministic fallback |
+| Bounded Agentic Engine (`InspectionAgentEngine`) | Implemented & Tested | Verified by `InspectionAgentEngineTest` (`3/3` passing) with deterministic priority ranking & fallback |
 | Prompt Injection Defense (`PromptSecurityGuard`) | Implemented & Tested | Verified by `PromptSecurityGuardTest` (`2/2` passing) against override/hide-discrepancy payloads |
 | Offline PDF Report & Share (`PdfReportExporter`) | Implemented & Tested | Verified by `ReportCalculationTest` (`1/1`); multi-page `PdfDocument` + `FileProvider` share |
 | Runtime Performance & Thermal Monitor (`PerformanceMonitor`) | Implemented & Partially Observed | Observed live on OnePlus 9 Pro Dev Lab (`278 ms` cold start, memory & `NONE` thermal); `SEVERE` thermal throttling runtime observation pending heat stress |

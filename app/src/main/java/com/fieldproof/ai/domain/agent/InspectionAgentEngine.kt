@@ -200,13 +200,13 @@ class InspectionAgentEngine(
             )
         }
 
-        // 2. Prioritize unconfirmed critical or warning discrepancies
+        // 2. Prioritize unconfirmed discrepancies deterministically (safety/expiry > count variance > unexpected > skipped)
         val skippedSkus = recentLogs.filter { it.humanOutcome == "SKIPPED" }.mapNotNull { it.targetSku }.toSet()
-        val pendingDiscrepancies = discrepancies.filter { !it.humanConfirmed }
+        val pendingDiscrepancies = discrepancies
+            .filter { !it.humanConfirmed && it.type != DiscrepancyType.INCOMPLETE_INSPECTION }
         val priorityDisc = pendingDiscrepancies
-            .firstOrNull { it.itemSku !in skippedSkus && it.severity == DiscrepancySeverity.CRITICAL }
-            ?: pendingDiscrepancies.firstOrNull { it.type != DiscrepancyType.INCOMPLETE_INSPECTION && it.itemSku !in skippedSkus }
-            ?: pendingDiscrepancies.firstOrNull { it.type != DiscrepancyType.INCOMPLETE_INSPECTION }
+            .minWithOrNull(compareBy<Discrepancy> { it.itemSku in skippedSkus }
+                .thenBy { discrepancyPriorityRank(it) })
 
         if (priorityDisc != null) {
             val actionType = when (priorityDisc.type) {
@@ -218,10 +218,11 @@ class InspectionAgentEngine(
                     AgentActionType.LOG_DISCREPANCY_ACTION
                 else -> AgentActionType.REQUEST_HUMAN_CONFIRMATION
             }
+            val priorityReason = "Priority #1 of ${pendingDiscrepancies.size} unresolved issue(s) (${priorityDisc.severity.name} · ${priorityDisc.type.name.lowercase().replace('_', ' ')})."
             return AgentAction(
                 id = actionId,
                 headline = "${priorityDisc.type.name.replace('_', ' ')}: ${priorityDisc.itemSku ?: "Session"}",
-                explanation = priorityDisc.details + (priorityDisc.recommendedAction?.let { " Recommended: $it" } ?: ""),
+                explanation = "$priorityReason ${priorityDisc.details}" + (priorityDisc.recommendedAction?.let { " Recommended: $it" } ?: ""),
                 sopReference = null,
                 evidenceRequirements = buildList {
                     if (priorityDisc.evidenceUris.isEmpty()) add("Photographic label evidence for ${priorityDisc.itemSku ?: "item"}")
@@ -336,5 +337,25 @@ class InspectionAgentEngine(
         }
         sb.append("Return concise grounded JSON refining the corrective action for the inspector.")
         return sb.toString()
+    }
+
+    /**
+     * Deterministic, inspectable discrepancy priority score (lower runs first):
+     * severity bucket (`CRITICAL` -> 0, `WARNING` -> 10, `INFO` -> 20) + category urgency.
+     */
+    private fun discrepancyPriorityRank(d: Discrepancy): Int {
+        val severityBase = when (d.severity) {
+            DiscrepancySeverity.CRITICAL -> 0
+            DiscrepancySeverity.WARNING -> 10
+            DiscrepancySeverity.INFO -> 20
+        }
+        val categoryOffset = when (d.type) {
+            DiscrepancyType.EXPIRY_ISSUE, DiscrepancyType.BATCH_MISMATCH, DiscrepancyType.SUSPECTED_DAMAGE -> 0
+            DiscrepancyType.QUANTITY_MISMATCH, DiscrepancyType.MISSING -> 1
+            DiscrepancyType.UNEXPECTED -> 2
+            DiscrepancyType.INSUFFICIENT_EVIDENCE, DiscrepancyType.UNREADABLE_LABEL -> 3
+            DiscrepancyType.DUPLICATE_SCAN, DiscrepancyType.INCOMPLETE_INSPECTION -> 4
+        }
+        return severityBase + categoryOffset
     }
 }

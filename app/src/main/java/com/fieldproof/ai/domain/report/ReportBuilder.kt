@@ -45,11 +45,23 @@ object ReportBuilder {
 
         val itemCount = manifest?.items?.size ?: 0
         val confirmedItems = manifest?.items?.count { it.humanConfirmed } ?: 0
+        val matchedSkus = manifest?.items?.count { item ->
+            val obs = item.observedQty ?: obsBySku[item.sku.trim().uppercase()]
+            obs != null && obs == item.expectedQty
+        } ?: 0
+        val excessUnits = manifest?.items?.sumOf { item ->
+            val obs = item.observedQty ?: obsBySku[item.sku.trim().uppercase()] ?: 0
+            (obs - item.expectedQty.coerceAtLeast(0)).coerceAtLeast(0)
+        } ?: 0
+        val unexpectedCount = discrepancies.count { it.type == com.fieldproof.ai.domain.model.DiscrepancyType.UNEXPECTED }
         val confirmedDiscrepancies = discrepancies.count { it.confirmationStatus == ConfirmationStatus.CONFIRMED }
         val pendingDiscrepancies = discrepancies.count { it.confirmationStatus == ConfirmationStatus.PENDING }
 
         val confirmationSummary = buildString {
-            append("$confirmedItems/$itemCount manifest SKUs human-confirmed")
+            append("$confirmedItems/$itemCount manifest SKUs human-confirmed ($matchedSkus exact match")
+            if (excessUnits > 0) append(", $excessUnits excess units")
+            if (unexpectedCount > 0) append(", $unexpectedCount unexpected")
+            append(")")
             if (discrepancies.isNotEmpty()) {
                 append("; discrepancies reviewed: $confirmedDiscrepancies confirmed, $pendingDiscrepancies pending")
             } else {
@@ -69,12 +81,20 @@ object ReportBuilder {
             discrepancies.flatMap { it.evidenceUris }.forEach { add(it) }
         }.distinct()
 
+        val sortedDiscrepancies = discrepancies.sortedWith(
+            compareBy<Discrepancy> { it.confirmationStatus == ConfirmationStatus.CONFIRMED }
+                .thenBy { it.severity.ordinal }
+        )
+
         val recommendations = buildList {
+            sortedDiscrepancies.firstOrNull { !it.humanConfirmed }?.let { top ->
+                add("Resolve first [${top.severity.name}]: ${top.type.name} (${top.itemSku ?: "Session"}) — ${top.recommendedAction ?: top.reason}")
+            }
             actionLogs.take(5).forEach { log ->
                 add("[${log.actionType.name}] ${log.summary}")
             }
             if (isEmpty()) {
-                discrepancies.mapNotNull { disc ->
+                sortedDiscrepancies.mapNotNull { disc ->
                     disc.recommendedAction?.let { "[${disc.type.name}${disc.itemSku?.let { s -> " - $s" }.orEmpty()}] $it" }
                 }.take(6).forEach { add(it) }
             }

@@ -10,7 +10,7 @@ Executed cleanly with **Gradle `8.9`** / **AGP `8.7.3`** / **Kotlin `2.2.21`** /
 .\gradlew.bat testDebugUnitTest
 ```
 
-### Verified JUnit XML Summary (`23 / 23` passing — `0` failures, `0` errors, `0` skipped)
+### Verified JUnit XML Summary (`24 / 24` passing — `0` failures, `0` errors, `0` skipped)
 
 | Test Suite | Passed / Total | Coverage Verified |
 |---|---:|---|
@@ -18,7 +18,7 @@ Executed cleanly with **Gradle `8.9`** / **AGP `8.7.3`** / **Kotlin `2.2.21`** /
 | `CsvManifestParserTest` | `5 / 5` | RFC-4180 CSV with batch/expiry, explicit `EAN-13` & `UPC-A` GS1 checksum validation (without blocking `QR`/`CODE-128`), `SampleDatasetProvider` GS1 validation, negative quantity/duplicate rejection, unsupported headers |
 | `HomeViewModelTest` | `3 / 3` | Initial state, creating `IN_PROGRESS` inspections, recent activity stream |
 | `IdentifierExtractorTest` | `4 / 4` | Barcode/SKU matching, batch/ISO expiry extraction, leading-zero preservation, 12-digit UPC-A <-> 13-digit EAN-13 matching, unknown rejection, ambiguity flagging |
-| `InspectionAgentEngineTest` | `2 / 2` | Bounded 6-phase loop in `RULES_ONLY` mode + adversarial LLM fallback |
+| `InspectionAgentEngineTest` | `3 / 3` | Bounded 6-phase loop in `RULES_ONLY` mode, adversarial LLM fallback, and transparent discrepancy priority ranking (`expiry/batch > mismatch > unexpected`) |
 | `PromptSecurityGuardTest` | `2 / 2` | Prompt injection defense (`ignore previous instructions`, `mark all verified`, `hide discrepancies`, tag breakout), allowlists & evidence/SKU checks |
 | `ReportCalculationTest` | `1 / 1` | Coverage percentage, human confirmation summary, synthetic data limitation flag |
 | `SopChunkerAndSearchTest` | `2 / 2` | Markdown/page-marker chunking, FTS4 match query sanitization, lexical ranking |
@@ -30,9 +30,9 @@ Executed cleanly with **Gradle `8.9`** / **AGP `8.7.3`** / **Kotlin `2.2.21`** /
 .\gradlew.bat lintDebug assembleDebug assembleRelease
 ```
 
-- **`lintDebug`**: **PASS** (`0` Fatal, `0` Errors, `128` Warnings, `3` Informational)
-- **`assembleDebug`**: **PASS** — `app/build/outputs/apk/debug/app-debug.apk` (`126.47 MB`; ABIs: `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`)
-- **`assembleRelease`**: **PASS** — `app/build/outputs/apk/release/app-release-unsigned.apk` (`107.60 MB`, R8 minified with `app/proguard-rules.pro`)
+- **`lintDebug`**: **PASS** (`0` Fatal, `0` Errors, `129` Warnings, `3` Informational)
+- **`assembleDebug`**: **PASS** — `app/build/outputs/apk/debug/app-debug.apk` (`126.62 MB`; ABIs: `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`)
+- **`assembleRelease`**: **PASS** (`107.60 MB` unsigned APK from release R8 pass, prior to final report/manifest edits)
 
 ## 3. Emulator vs Physical Device Separation
 

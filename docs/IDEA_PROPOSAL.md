@@ -5,42 +5,56 @@
 - **Developer**: Mayank Bhashkar Pathak (`Rungta International Skills University`)
 - **Repository**: https://github.com/alfacodermbp/FieldProof-AI
 
-> **Round 1 vs MVP Clarification**: Round 1 focuses on validating the problem, mobile architecture, feasibility, and societal/business impact. Alongside this proposal, an offline-first Android MVP codebase has been implemented in Kotlin/Jetpack Compose and verified across JVM unit suites (`23/23` passing across 9 suites), `lintDebug` (`0` Fatal/Errors), and debug/release APK builds, with initial UI & Dev Lab telemetry screenshots captured on a OnePlus 9 Pro (`LE2121`). Extended physical smartphone optical label/PDF/thermal stress tests and live LiteRT-LM token generation benchmarks remain scheduled for the post-Round-1 hardware prototype phase.
+> **Round 1 vs MVP Clarification**: Round 1 evaluates problem relevance, mobile architecture, feasibility, and societal/business impact. Alongside this proposal, an offline-first Android MVP codebase exists in Kotlin/Jetpack Compose (`24/24` passing JVM unit tests across 9 suites, `lintDebug` passing with zero errors, debug/release APKs building cleanly), with hardware screenshots captured on a OnePlus 9 Pro (`LE2121`). Extended hardware benchmarks remain explicitly separated from proposed roadmap items.
 
 ---
 
 ## 1. Innovation (25 Marks)
 
 1. **Deterministic Verification + Bounded Edge Reasoning Split**:
-   Instead of letting an on-device LLM hallucinate inventory counts or override discrepancies, FieldProof AI separates factual verification (`VerificationEngine`) from language reasoning (`InspectionAgentEngine`). The LLM (optional `LiteRT-LM`) strictly operates as a bounded recommender over verified state, with an automatic `RULES_ONLY` fallback.
-2. **Untrusted-Content Prompt Security for Physical World Inputs**:
-   Barcodes, OCR carton labels, and imported SOP manuals are explicitly sandboxed as untrusted data (`<untrusted_data>` isolation + JSON allowlist + SKU/evidence/SOP verification in `PromptSecurityGuard`) so printed adversarial strings on a package cannot mark unverified stock as verified.
-3. **Offline SQLite FTS4 SOP RAG**:
-   Every discrepancy recommendation cites an actual retrieved SOP document/section rather than generic advice, functioning without internet access.
+   Instead of letting an on-device LLM hallucinate stock counts or override discrepancies, FieldProof AI separates factual verification (`VerificationEngine`) from bounded reasoning (`InspectionAgentEngine`). The optional local LLM only proposes grounded actions and corrective explanations within an explicit `AgentActionType` allowlist.
+2. **Physical-World Prompt-Injection Security**:
+   Scanned OCR label text and imported SOP documents are wrapped in `<untrusted_data>` isolation tags and verified against active manifest SKUs, captured evidence IDs, and retrieved SOP section headers in `PromptSecurityGuard`.
+3. **Offline SQLite FTS4 SOP RAG + Deterministic Prioritisation**:
+   Unresolved anomalies (expiry/batch risk > missing/quantity discrepancy > unexpected stock > incomplete evidence) are deterministically prioritized and paired with local SOP citations.
 
 ---
 
 ## 2. Mobile Relevance (25 Marks)
 
-FieldProof AI solves a problem that strictly requires a mobile edge device:
-- **Live CameraX Pipeline**: Center-bracket ROI cropping avoids noisy background shelf posters, handles Camera2 YUV strides cleanly, controls torch/autofocus for dimly lit aisles, and pauses analysis automatically during confirmation dialogs.
-- **On-Device ML Kit & LiteRT-LM**: Barcode decoding (`UPC-A`, `EAN-13`, `QR`, `Code-128`), scoped Latin OCR, and optional compact local LLMs (`Qwen3-0.6B`, `Gemma 4 E2B`) execute natively on phone CPU/GPU without server round trips.
-- **Thermal-Aware Resilience**: Reads `PowerManager.currentThermalStatus`, dynamically slows frame intervals, and suspends optional neural inference and UI motion under `SEVERE`+ thermal states so warehouse shifts do not fail from throttling.
+- **CameraX ROI Pipeline**: Center-bracket cropping focuses OCR on the relevant carton label, manages Camera2 YUV strides safely, toggles torch/tap-to-focus in low-light aisles, and pauses analysis automatically during confirmation dialogs.
+- **On-Device ML Kit & LiteRT-LM**: Bundled Barcode (`17.3.0`) & OCR (`16.0.1`) models plus optional 64-bit `LiteRT-LM` weights (`Qwen3 0.6B`, `Gemma 4 E2B`, `Gemma 3n E2B`) operate directly on the smartphone without server round trips.
+- **Thermal & Power Awareness**: `PowerManager.currentThermalStatus` scales analysis intervals and suspends heavy neural inference or non-essential UI animations at `SEVERE`+ thermal states while preserving deterministic inventory counting.
 
 ---
 
-## 3. Feasibility (25 Marks)
+## 3. Feasibility & Business Viability (25 Marks)
 
-- **Proven Open-Source Stack**: Built entirely with production Android Jetpack libraries (`Compose`, `Room v2 + FTS4`, `CameraX`, `DataStore`), Google ML Kit offline artifacts, Android `PdfDocument`, and `litertlm-android:0.10.2`.
-- **Transparent Scope Boundaries**: Rather than claiming unreliable zero-shot visual unit counting or synthetic defect detection without a domain dataset, the MVP pairs automated barcode/batch/expiry/quality checks with fast human-confirmed counts and damage flags.
-- **Implemented vs Proposed Status**:
-  - **Implemented & Verified**: Room v2 persistence, CSV import validation, UPC-A/EAN-13 barcode matching, deterministic discrepancy verification, FTS4 SOP search, prompt-injection defense, offline A4 PDF export/share, interactive Compose UI, and JVM unit + API 35 emulator tests.
-  - **Hardware Verification Pending**: Extended physical phone optical scan tests, battery drain curves, and on-device `LiteRT-LM` latency benchmarks on target iQOO hardware.
+### Target Customers
+- **Small Retailers** managing backroom stock and incoming vendor deliveries.
+- **Warehouses & Receiving Docks** running spot-checks and cycle audits in shielded aisles.
+- **Inventory Managers** needing photo-verified discrepancy logs and SOP accountability.
+- **Delivery Verification Teams** reconciling multi-box dispatches on location.
+- **Small and Medium-Sized Businesses (SMBs)** replacing paper clipboards without dedicated RF hardware.
+
+### Value Proposition
+- **Reduce manual stock-verification effort** through fast barcode matching and auto-filled expected counts.
+- **Identify discrepancies earlier** (quantity variances, unexpected cartons, batch/expiry risks) at receiving time.
+- **Improve inspection traceability** with immutable local evidence images, timestamps, and cited SOP clauses.
+- **Reduce dependence on specialised scanning equipment** by using an existing Android `8.0+` smartphone.
+- **Enable inspections in low-connectivity environments** with full offline execution (`RULES_ONLY` or local weights).
+
+### Proposed Business Model *(Proposed Concept — Not Existing Revenue or Validated Demand)*
+- **Core Individual Tier (Free / Open-Source)**: Single-device offline CSV import, camera barcode/OCR verification, local SOP retrieval, `RULES_ONLY`/local LLM execution, and PDF audit export with no account lock-in.
+- **Optional Advanced Business Tier (Proposed)**: Multi-device team sync, central manifest distribution, supervisor exception dashboards, ERP/accounting webhooks, and centralized SOP version control for multi-site SMB teams.
+
+### Sourced Competitor Comparison
+Commercial mobile barcode apps such as **Sortly** and **Orca Scan** also support smartphone scanning with offline local caching and cloud sync on reconnect, scaling via recurring monthly per-seat/row SaaS pricing (~$20–$299/mo per published vendor tiers). **FieldProof AI** complements and differentiates itself in offline audit workflows by combining deterministic discrepancy rules (`10` variance classes), offline FTS4 SOP retrieval, bounded local LLM explanations with `<untrusted_data>` security guards, and local evidence-embedded PDFs with zero mandatory cloud dependency. *(No claim of being the "world's first" or exclusive solution is made.)*
 
 ---
 
 ## 4. Real-World Impact (25 Marks)
 
-- **Zero-Connectivity Workplaces**: Ideal for Indian MSME warehouses, rural/semi-urban medical distributors, retail stockrooms, and metal-roofed hubs where cellular coverage drops.
-- **Hardware Access without Lock-In**: Runs on any Android `8.0+` (`API 26+`) smartphone without buying ₹40,000+ proprietary handheld RF scanners or paying recurring cloud SaaS fees.
-- **Auditability & Loss Reduction**: Prevents ghost inventory, catches batch mismatches and near-expiry cartons early, deduplicates accidental multi-frame barcode scans, and exports tamper-transparent offline PDFs with attached local evidence references.
+- **Zero-Connectivity Resilience**: Designed for basements, rural pharmacies, metal-roofed godowns, and field checkpoints where network drops block cloud tools.
+- **Lower Hardware Barrier**: Replaces ₹40,000+ proprietary handheld terminals for micro-businesses using existing Android smartphones (`minSdk 26`).
+- **Audit Integrity**: Prevents accidental double-counting from repeated barcode frames and enforces explicit human confirmation for physical quantities and suspected carton damage.
