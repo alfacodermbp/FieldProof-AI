@@ -2,6 +2,8 @@ package com.fieldproof.ai.ui.components
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
@@ -12,12 +14,99 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.fieldproof.ai.domain.model.DiscrepancySeverity
+import com.fieldproof.ai.domain.model.ThermalStatus
 import com.fieldproof.ai.ui.theme.*
+import kotlin.math.cos
+import kotlin.math.sin
+
+@Composable
+fun rememberAnimationsEnabled(
+    reducedMotion: Boolean,
+    thermalStatus: ThermalStatus?
+): Boolean {
+    val severeThermal = thermalStatus in setOf(
+        ThermalStatus.SEVERE,
+        ThermalStatus.CRITICAL,
+        ThermalStatus.EMERGENCY
+    )
+    return !reducedMotion && !severeThermal
+}
+
+/**
+ * Lightweight hardware-accelerated 3D wireframe geometric cube for the Inspection Hub hero.
+ * Suspends rotation cleanly when reduced motion is enabled or thermal throttling is severe.
+ */
+@Composable
+fun IntelligenceCubeCore(
+    animate: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "intelligence_cube")
+    val angleRad by if (animate) {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "cube_yaw"
+        )
+    } else {
+        remember { mutableStateOf(0.55f) }
+    }
+
+    Canvas(modifier = modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val radius = size.minDimension * 0.34f
+        val pitch = 0.48f
+        val cosY = cos(angleRad)
+        val sinY = sin(angleRad)
+        val cosX = cos(pitch)
+        val sinX = sin(pitch)
+
+        val vertices = arrayOf(
+            floatArrayOf(-1f, -1f, -1f), floatArrayOf(1f, -1f, -1f),
+            floatArrayOf(1f, 1f, -1f), floatArrayOf(-1f, 1f, -1f),
+            floatArrayOf(-1f, -1f, 1f), floatArrayOf(1f, -1f, 1f),
+            floatArrayOf(1f, 1f, 1f), floatArrayOf(-1f, 1f, 1f)
+        )
+
+        val projected = Array(8) { idx ->
+            val v = vertices[idx]
+            val x1 = v[0] * cosY - v[2] * sinY
+            val z1 = v[0] * sinY + v[2] * cosY
+            val y2 = v[1] * cosX - z1 * sinX
+            val z2 = v[1] * sinX + z1 * cosX
+            val scale = 2.8f / (3.8f + z2)
+            Offset(cx + x1 * radius * scale, cy + y2 * radius * scale)
+        }
+
+        val edges = arrayOf(
+            0 to 1, 1 to 2, 2 to 3, 3 to 0,
+            4 to 5, 5 to 6, 6 to 7, 7 to 4,
+            0 to 4, 1 to 5, 2 to 6, 3 to 7
+        )
+        val outerStroke = 1.6.dp.toPx()
+        val diagStroke = 1.dp.toPx()
+        edges.forEach { (a, b) ->
+            drawLine(Accent.copy(alpha = 0.24f), projected[a], projected[b], strokeWidth = outerStroke)
+        }
+        drawLine(Accent.copy(alpha = 0.12f), projected[0], projected[6], strokeWidth = diagStroke)
+        drawLine(Accent.copy(alpha = 0.12f), projected[1], projected[7], strokeWidth = diagStroke)
+        projected.forEach { pt ->
+            drawCircle(Accent.copy(alpha = 0.32f), radius = 2.5.dp.toPx(), center = pt)
+        }
+    }
+}
+
 // ─── Scan Bracket ─────────────────────────────────────────────────────────────
 
 @Composable
@@ -26,13 +115,10 @@ fun ScanBracket(
     active: Boolean = true,
     bracketColor: Color = Accent
 ) {
-    val animDurationScale = LocalContext.current.resources.configuration
-        .let { 1f } // Actual scale read below
-
     val infiniteTransition = rememberInfiniteTransition(label = "scan_bracket")
     val alpha by if (active) {
         infiniteTransition.animateFloat(
-            initialValue = 0.5f,
+            initialValue = 0.55f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = 1000, easing = LinearEasing),
@@ -42,6 +128,19 @@ fun ScanBracket(
         )
     } else {
         remember { mutableStateOf(1f) }
+    }
+    val scanLinePos by if (active) {
+        infiniteTransition.animateFloat(
+            initialValue = 0.08f,
+            targetValue = 0.92f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "scan_line"
+        )
+    } else {
+        remember { mutableStateOf(0.5f) }
     }
 
     Canvas(modifier = modifier.semantics { contentDescription = "Scanning frame" }) {
@@ -63,6 +162,16 @@ fun ScanBracket(
         // Bottom-right
         drawLine(c, Offset(w, h), Offset(w - cl, h), sw)
         drawLine(c, Offset(w, h), Offset(w, h - cl), sw)
+
+        if (active) {
+            val y = h * scanLinePos
+            drawLine(
+                color = bracketColor.copy(alpha = 0.35f),
+                start = Offset(12.dp.toPx(), y),
+                end = Offset(w - 12.dp.toPx(), y),
+                strokeWidth = 1.5.dp.toPx()
+            )
+        }
     }
 }
 
@@ -76,9 +185,22 @@ fun AccentButton(
     enabled: Boolean = true,
     leadingIcon: @Composable (() -> Unit)? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "accent_btn_scale"
+    )
+    val haptics = LocalHapticFeedback.current
+
     Button(
-        onClick = onClick,
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Accent,
@@ -87,7 +209,12 @@ fun AccentButton(
             disabledContentColor = OnSurface
         ),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-        modifier = modifier.height(56.dp)
+        modifier = modifier
+            .height(56.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
     ) {
         if (leadingIcon != null) {
             leadingIcon()
@@ -104,9 +231,22 @@ fun SecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "secondary_btn_scale"
+    )
+    val haptics = LocalHapticFeedback.current
+
     OutlinedButton(
-        onClick = onClick,
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, BorderSubtle),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -114,7 +254,12 @@ fun SecondaryButton(
             disabledContentColor = OnSurface.copy(alpha = 0.5f)
         ),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        modifier = modifier.height(48.dp)
+        modifier = modifier
+            .height(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

@@ -5,6 +5,10 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -702,37 +706,49 @@ fun CameraScreen(
                 }
 
                 val obs = activeState?.currentScanBanner
-                if (obs != null) {
-                    val matchedItem = activeState.manifestItems.firstOrNull { item ->
-                        obs.confirmedSku?.equals(item.sku, ignoreCase = true) == true ||
-                            IdentifierExtractor.barcodesMatch(obs.barcode, item.barcode)
+                AnimatedVisibility(
+                    visible = obs != null,
+                    enter = fadeIn() + slideInVertically { it / 4 },
+                    exit = fadeOut()
+                ) {
+                    if (obs != null) {
+                        val matchedItem = activeState.manifestItems.firstOrNull { item ->
+                            obs.confirmedSku?.equals(item.sku, ignoreCase = true) == true ||
+                                IdentifierExtractor.barcodesMatch(obs.barcode, item.barcode)
+                        }
+                        ScanResultBanner(
+                            observation = obs,
+                            matchedItem = matchedItem,
+                            onConfirmCount = vm::openConfirmationForCurrent,
+                            onRescan = vm::resetForNextScan
+                        )
                     }
-                    ScanResultBanner(
-                        observation = obs,
-                        matchedItem = matchedItem,
-                        onConfirmCount = vm::openConfirmationForCurrent,
-                        onRescan = vm::resetForNextScan
-                    )
                 }
 
-                activeState?.nextRecommendation?.let { rec ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Surface.copy(alpha = 0.92f),
-                        modifier = Modifier.clickable(onClick = onOpenAgent)
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                AnimatedVisibility(
+                    visible = activeState?.nextRecommendation != null,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    activeState?.nextRecommendation?.let { rec ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Surface.copy(alpha = 0.92f),
+                            modifier = Modifier.clickable(onClick = onOpenAgent)
                         ) {
-                            Icon(Icons.Outlined.Psychology, null, tint = Accent, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                "Next (${rec.executionMode.name}): ${rec.headline}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OnBackground,
-                                maxLines = 1
-                            )
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Outlined.Psychology, null, tint = Accent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Next (${rec.executionMode.name}): ${rec.headline}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OnBackground,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

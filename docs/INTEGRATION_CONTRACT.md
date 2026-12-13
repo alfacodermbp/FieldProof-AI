@@ -144,17 +144,7 @@ object Routes {
 
 ## 8. AppContainer — DI Wiring Point
 
-```kotlin
-class AppContainer(context: Context) {
-    // Replace fake with real implementation here:
-    val inspectionRepository: InspectionRepository = FakeInspectionRepository()
-    val inventoryRepository: InventoryRepository   = FakeInventoryRepository()
-    val aiEngineRepository: AiEngineRepository     = FakeAiEngineRepository()
-    val scanRepository: ScanRepository             = FakeScanRepository()
-    val sopRepository: SopRepository               = FakeSopRepository()
-    val reportRepository: ReportRepository         = FakeReportRepository()
-}
-```
+`AppContainer` wires production implementations (`Room*Repository`, `MlKitScanRepository`, `RoomSopRepository`, `HybridAiEngineRepository`, `RoomReportRepository`, `DataStoreSettingsRepository`, `PerformanceMonitor`, `ConnectivityMonitor`). Unit tests isolate fake repositories under `app/src/test/`.
 
 ---
 

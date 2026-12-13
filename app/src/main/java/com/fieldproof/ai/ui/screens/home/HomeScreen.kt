@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,6 +45,10 @@ fun HomeScreen(
         }
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val settings by container.settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val metrics by container.aiEngineRepository.getPerformanceMetrics()
+        .collectAsStateWithLifecycle(initialValue = PerformanceMetrics(null, null, null, null, null, null, null))
+    val animationsEnabled = rememberAnimationsEnabled(settings.reducedMotion, metrics.thermalStatus)
 
     Scaffold(
         containerColor = Background,
@@ -61,12 +67,24 @@ fun HomeScreen(
                 .padding(padding),
             contentPadding = PaddingValues(bottom = 16.dp)
         ) {
-            // Header
+            // Header with subtle floating 3D intelligence core behind text
             item {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 32.dp)) {
-                    Text("FieldProof", style = MaterialTheme.typography.labelSmall, color = Accent)
-                    Spacer(Modifier.height(4.dp))
-                    Text("Inspection Hub", style = MaterialTheme.typography.headlineMedium, color = OnBackground)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 28.dp)
+                ) {
+                    IntelligenceCubeCore(
+                        animate = animationsEnabled,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(96.dp)
+                    )
+                    Column(Modifier.align(Alignment.CenterStart)) {
+                        Text("FieldProof", style = MaterialTheme.typography.labelSmall, color = Accent)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Inspection Hub", style = MaterialTheme.typography.headlineMedium, color = OnBackground)
+                    }
                 }
             }
 
@@ -136,7 +154,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     QuickActionCard(Icons.Outlined.History, "History", onClick = onOpenHistory, Modifier.weight(1f))
-                    QuickActionCard(Icons.Outlined.MenuBook, "SOPs", onClick = onOpenSop, Modifier.weight(1f))
+                    QuickActionCard(Icons.AutoMirrored.Outlined.MenuBook, "SOPs", onClick = onOpenSop, Modifier.weight(1f))
                     QuickActionCard(Icons.Outlined.Science, "Dev Lab", onClick = onOpenDevLab, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(32.dp))
@@ -157,7 +175,7 @@ fun HomeScreen(
                 item {
                     Box(Modifier.padding(horizontal = 20.dp)) {
                         EmptyState(
-                            icon = { Icon(Icons.Outlined.Assignment, null, Modifier.size(40.dp)) },
+                            icon = { Icon(Icons.AutoMirrored.Outlined.Assignment, null, Modifier.size(40.dp)) },
                             headline = "No inspections yet",
                             subtext = "Start your first inspection to see it here."
                         )
@@ -288,7 +306,7 @@ private fun HomeBottomBar(
         NavigationBarItem(
             selected = false,
             onClick = onSop,
-            icon = { Icon(Icons.Outlined.MenuBook, null) },
+            icon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
             label = { Text("SOPs") }
         )
         NavigationBarItem(

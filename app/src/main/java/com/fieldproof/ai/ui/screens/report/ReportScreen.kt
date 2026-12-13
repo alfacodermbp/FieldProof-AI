@@ -1,5 +1,6 @@
 package com.fieldproof.ai.ui.screens.report
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,10 +10,12 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.*
@@ -27,16 +30,34 @@ import com.fieldproof.ai.ui.components.*
 import com.fieldproof.ai.ui.theme.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+data class TimelineEntry(
+    val timestamp: Instant,
+    val title: String,
+    val detail: String,
+    val isAlert: Boolean = false
+)
 
 sealed class ReportUiState {
     object Loading : ReportUiState()
-    data class Ready(val report: InspectionReport, val statusNotice: String? = null, val exportError: String? = null) : ReportUiState()
+    data class Ready(
+        val report: InspectionReport,
+        val timeline: List<TimelineEntry> = emptyList(),
+        val isExporting: Boolean = false,
+        val statusNotice: String? = null,
+        val exportError: String? = null
+    ) : ReportUiState()
     data class Error(val message: String) : ReportUiState()
 }
 
 class ReportViewModel(
     private val inspectionId: String,
-    private val reportRepository: ReportRepository
+    private val reportRepository: ReportRepository,
+    private val scanRepository: ScanRepository? = null,
+    private val aiEngineRepository: AiEngineRepository? = null
 ) : ViewModel() {
     private val _state = MutableStateFlow<ReportUiState>(ReportUiState.Loading)
     val uiState: StateFlow<ReportUiState> = _state.asStateFlow()
@@ -48,21 +69,77 @@ class ReportViewModel(
     fun generate() {
         viewModelScope.launch {
             _state.value = ReportUiState.Loading
-            runCatching { reportRepository.generateReport(inspectionId) }
-                .onSuccess { _state.value = ReportUiState.Ready(it) }
-                .onFailure { _state.value = ReportUiState.Error(it.message ?: "Failed to generate report") }
+            runCatching {
+                val report = reportRepository.generateReport(inspectionId)
+                val obs = scanRepository?.getObservations(inspectionId)?.first().orEmpty()
+                val logs = aiEngineRepository?.getActionLogs(inspectionId)?.first().orEmpty()
+
+                val entries = buildList {
+                    add(
+                        TimelineEntry(
+                            timestamp = report.inspection.createdAt,
+                            title = "Inspection Started",
+                            detail = report.manifest?.name ?: "No manifest attached"
+                        )
+                    )
+                    obs.forEach { o ->
+                        val label = o.confirmedSku ?: o.barcode ?: "Unidentified frame"
+                        val qtyStr = o.confirmedQty?.let { " · qty $it" } ?: ""
+                        add(
+                            TimelineEntry(
+                                timestamp = o.timestamp,
+                                title = "Evidence Captured: $label$qtyStr",
+                                detail = if (o.isDuplicateScan) "Duplicate barcode skipped" else "Verified local capture",
+                                isAlert = o.suspectedDamage || o.qualityIssues.isNotEmpty()
+                            )
+                        )
+                    }
+                    logs.forEach { log ->
+                        add(
+                            TimelineEntry(
+                                timestamp = log.timestamp,
+                                title = "Agent (${log.executionMode.name}): ${log.actionType.name.replace('_', ' ')}",
+                                detail = log.summary,
+                                isAlert = false
+                            )
+                        )
+                    }
+                    add(
+                        TimelineEntry(
+                            timestamp = report.generatedAt,
+                            title = "Report Generated",
+                            detail = "${report.totalVerified}/${report.totalExpected} units verified (${report.discrepancies.size} discrepancies)"
+                        )
+                    )
+                }.sortedByDescending { it.timestamp }
+
+                ReportUiState.Ready(report = report, timeline = entries)
+            }.onSuccess {
+                _state.value = it
+            }.onFailure {
+                _state.value = ReportUiState.Error(it.message ?: "Failed to generate report")
+            }
         }
     }
 
     fun exportToUri(uri: Uri) {
         val current = _state.value as? ReportUiState.Ready ?: return
         viewModelScope.launch {
+            _state.value = current.copy(isExporting = true, statusNotice = null, exportError = null)
             reportRepository.exportPdf(current.report, uri).fold(
                 onSuccess = {
-                    _state.value = current.copy(statusNotice = "PDF audit report exported offline.", exportError = null)
+                    _state.value = current.copy(
+                        isExporting = false,
+                        statusNotice = "PDF audit report exported offline.",
+                        exportError = null
+                    )
                 },
                 onFailure = { err ->
-                    _state.value = current.copy(exportError = err.message ?: "PDF export failed.", statusNotice = null)
+                    _state.value = current.copy(
+                        isExporting = false,
+                        exportError = err.message ?: "PDF export failed.",
+                        statusNotice = null
+                    )
                 }
             )
         }
@@ -71,13 +148,17 @@ class ReportViewModel(
     fun prepareShareUri(onReady: (Uri) -> Unit) {
         val current = _state.value as? ReportUiState.Ready ?: return
         viewModelScope.launch {
+            _state.value = current.copy(isExporting = true, exportError = null)
             reportRepository.createShareablePdfFile(current.report).fold(
                 onSuccess = { uri ->
-                    _state.value = current.copy(statusNotice = null, exportError = null)
+                    _state.value = current.copy(isExporting = false, statusNotice = null, exportError = null)
                     onReady(uri)
                 },
                 onFailure = { err ->
-                    _state.value = current.copy(exportError = err.message ?: "Failed to create shareable PDF.")
+                    _state.value = current.copy(
+                        isExporting = false,
+                        exportError = err.message ?: "Failed to create shareable PDF."
+                    )
                 }
             )
         }
@@ -97,11 +178,20 @@ fun ReportScreen(
         factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(c: Class<T>): T {
                 @Suppress("UNCHECKED_CAST")
-                return ReportViewModel(inspectionId, container.reportRepository) as T
+                return ReportViewModel(
+                    inspectionId = inspectionId,
+                    reportRepository = container.reportRepository,
+                    scanRepository = container.scanRepository,
+                    aiEngineRepository = container.aiEngineRepository
+                ) as T
             }
         }
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val settings by container.settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val metrics by container.aiEngineRepository.getPerformanceMetrics()
+        .collectAsStateWithLifecycle(initialValue = PerformanceMetrics(null, null, null, null, null, null, null))
+    val animationsEnabled = rememberAnimationsEnabled(settings.reducedMotion, metrics.thermalStatus)
 
     val savePdfLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
@@ -114,7 +204,11 @@ fun ReportScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Inspection Report", color = OnBackground) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Back", tint = OnBackground) } },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = OnBackground)
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Background)
             )
         }
@@ -130,6 +224,7 @@ fun ReportScreen(
                 val ready = state as ReportUiState.Ready
                 ReportContent(
                     state = ready,
+                    animationsEnabled = animationsEnabled,
                     onExportPdf = { savePdfLauncher.launch("FieldProof_${ready.report.inspectionId}.pdf") },
                     onSharePdf = {
                         vm.prepareShareUri { shareUri ->
@@ -137,7 +232,7 @@ fun ReportScreen(
                                 type = "application/pdf"
                                 putExtra(Intent.EXTRA_STREAM, shareUri)
                                 putExtra(Intent.EXTRA_SUBJECT, "FieldProof Audit Report (${ready.report.inspection.name})")
-                                clipData = android.content.ClipData.newRawUri("Inspection Report PDF", shareUri)
+                                clipData = ClipData.newRawUri("Inspection Report PDF", shareUri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             runCatching {
@@ -155,12 +250,22 @@ fun ReportScreen(
 @Composable
 private fun ReportContent(
     state: ReportUiState.Ready,
+    animationsEnabled: Boolean,
     onExportPdf: () -> Unit,
     onSharePdf: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val report = state.report
     val fraction = if (report.totalExpected > 0) report.totalVerified.toFloat() / report.totalExpected else 0f
+    val animVerified by animateIntAsState(
+        targetValue = report.totalVerified,
+        animationSpec = if (animationsEnabled) tween(650, easing = FastOutSlowInEasing) else snap(),
+        label = "verified_count"
+    )
+    val criticalCount = report.discrepancies.count { it.severity == DiscrepancySeverity.CRITICAL }
+    val warningCount = report.discrepancies.count { it.severity == DiscrepancySeverity.WARNING }
+    val infoCount = report.discrepancies.count { it.severity == DiscrepancySeverity.INFO }
+    var expandTimeline by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
         if (state.exportError != null) {
@@ -183,7 +288,7 @@ private fun ReportContent(
                     Modifier.fillMaxWidth().padding(28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    VerifiedCircle(fraction = fraction)
+                    VerifiedCircle(fraction = fraction, animationsEnabled = animationsEnabled)
                     Spacer(Modifier.height(14.dp))
                     Text(report.inspection.name, style = MaterialTheme.typography.titleLarge, color = OnBackground, textAlign = TextAlign.Center)
                     Text(report.inspection.location.ifBlank { "No location" }, style = MaterialTheme.typography.bodyMedium, color = OnSurface)
@@ -199,9 +304,9 @@ private fun ReportContent(
                 Modifier.fillMaxWidth().padding(20.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                StatItem("Verified", "${report.totalVerified} / ${report.totalExpected}")
+                StatItem("Verified", "$animVerified / ${report.totalExpected}")
                 StatItem("Coverage", "${"%.0f".format(report.coveragePercent)}%")
-                StatItem("Critical", "${report.discrepancies.count { it.severity == DiscrepancySeverity.CRITICAL }}", Critical)
+                StatItem("Critical", "$criticalCount", if (criticalCount > 0) Critical else Accent)
             }
 
             if (report.humanConfirmationSummary.isNotBlank()) {
@@ -213,11 +318,47 @@ private fun ReportContent(
                 )
             }
 
-            HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            // Expected vs Observed Inventory Chart
+            val manifestItems = report.manifest?.items.orEmpty()
+            if (manifestItems.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Expected vs Observed Inventory",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Accent,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SurfaceElevated,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        manifestItems.take(8).forEach { item ->
+                            ExpectedObservedBarRow(item = item, animationsEnabled = animationsEnabled)
+                        }
+                    }
+                }
+            }
 
+            // Discrepancy Severity Breakdown Bar
             if (report.discrepancies.isNotEmpty()) {
-                Text("Discrepancies (${report.discrepancies.size})", style = MaterialTheme.typography.labelSmall, color = OnSurface, modifier = Modifier.padding(horizontal = 20.dp))
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Discrepancy Breakdown (${report.discrepancies.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OnSurface,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
                 Spacer(Modifier.height(6.dp))
+                SeverityBreakdownBar(
+                    critical = criticalCount,
+                    warning = warningCount,
+                    info = infoCount,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                )
+                Spacer(Modifier.height(8.dp))
                 report.discrepancies.take(8).forEach { d ->
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
@@ -228,6 +369,53 @@ private fun ReportContent(
                         Column(Modifier.weight(1f)) {
                             Text("${d.type.name.replace('_', ' ')}${d.itemSku?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.bodyMedium, color = OnBackground)
                             Text("Status: ${d.confirmationStatus.name}", style = MaterialTheme.typography.labelSmall, color = OnSurface)
+                        }
+                    }
+                }
+            }
+
+            // Expandable Evidence-Backed Timeline
+            if (state.timeline.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SurfaceElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .clickable { expandTimeline = !expandTimeline }
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Evidence-Backed Timeline (${state.timeline.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Accent,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                if (expandTimeline) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                "Toggle timeline",
+                                tint = OnSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        val formatter = remember {
+                            DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
+                        }
+                        val shown = if (expandTimeline) state.timeline else state.timeline.take(3)
+                        shown.forEach { entry ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                                Text(formatter.format(entry.timestamp), style = MaterialTheme.typography.labelSmall, color = OnSurface)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        entry.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (entry.isAlert) Warning else OnBackground
+                                    )
+                                    Text(entry.detail, style = MaterialTheme.typography.labelSmall, color = OnSurface, maxLines = 2)
+                                }
+                            }
                         }
                     }
                 }
@@ -267,20 +455,16 @@ private fun ReportContent(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedButton(
+                SecondaryButton(
+                    text = if (state.isExporting) "Working…" else "Share PDF",
                     onClick = onSharePdf,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, BorderSubtle),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = OnBackground)
-                ) {
-                    Icon(Icons.Outlined.Share, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share PDF")
-                }
+                    enabled = !state.isExporting,
+                    modifier = Modifier.weight(1f)
+                )
                 AccentButton(
-                    text = "Export PDF",
+                    text = if (state.isExporting) "Exporting…" else "Export PDF",
                     onClick = onExportPdf,
+                    enabled = !state.isExporting,
                     modifier = Modifier.weight(1f),
                     leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null, modifier = Modifier.size(16.dp)) }
                 )
@@ -290,8 +474,65 @@ private fun ReportContent(
 }
 
 @Composable
-private fun VerifiedCircle(fraction: Float) {
-    val animated by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(800, easing = FastOutSlowInEasing), label = "report_circle")
+private fun ExpectedObservedBarRow(item: InventoryItem, animationsEnabled: Boolean) {
+    val obs = item.observedQty ?: 0
+    val maxVal = maxOf(item.expectedQty, obs, 1)
+    val obsTarget = (obs.toFloat() / maxVal).coerceIn(0f, 1f)
+    val barFraction by animateFloatAsState(
+        targetValue = obsTarget,
+        animationSpec = if (animationsEnabled) tween(550, easing = FastOutSlowInEasing) else snap(),
+        label = "sku_bar_${item.sku}"
+    )
+    val barColor = when {
+        item.observedQty == null -> OnSurface.copy(alpha = 0.35f)
+        obs == item.expectedQty && !item.suspectedDamage -> Accent
+        item.suspectedDamage -> Critical
+        else -> Warning
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(item.sku, style = MaterialTheme.typography.labelSmall, color = OnBackground)
+            Text("Obs $obs / Exp ${item.expectedQty}", style = MaterialTheme.typography.labelSmall, color = OnSurface)
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Surface)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(barFraction)
+                    .fillMaxHeight()
+                    .background(barColor, RoundedCornerShape(4.dp))
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeverityBreakdownBar(critical: Int, warning: Int, info: Int, modifier: Modifier = Modifier) {
+    val total = (critical + warning + info).coerceAtLeast(1)
+    Row(
+        modifier
+            .height(8.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(Surface)
+    ) {
+        if (critical > 0) Box(Modifier.weight(critical.toFloat() / total).fillMaxHeight().background(Critical))
+        if (warning > 0) Box(Modifier.weight(warning.toFloat() / total).fillMaxHeight().background(Warning))
+        if (info > 0) Box(Modifier.weight(info.toFloat() / total).fillMaxHeight().background(DiscrepancyInfo))
+    }
+}
+
+@Composable
+private fun VerifiedCircle(fraction: Float, animationsEnabled: Boolean) {
+    val animated by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = if (animationsEnabled) tween(750, easing = FastOutSlowInEasing) else snap(),
+        label = "report_circle"
+    )
     Box(contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
             progress = { animated },

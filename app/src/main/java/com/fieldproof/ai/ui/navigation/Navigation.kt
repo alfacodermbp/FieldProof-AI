@@ -1,10 +1,21 @@
 package com.fieldproof.ai.ui.navigation
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.*
 import androidx.navigation.compose.*
 import com.fieldproof.ai.di.AppContainer
+import com.fieldproof.ai.domain.model.AppSettings
+import com.fieldproof.ai.domain.model.PerformanceMetrics
+import com.fieldproof.ai.ui.components.rememberAnimationsEnabled
 import com.fieldproof.ai.ui.screens.onboarding.OnboardingScreen
 import com.fieldproof.ai.ui.screens.home.HomeScreen
 import com.fieldproof.ai.ui.screens.inventory.InventoryScreen
@@ -44,10 +55,38 @@ fun FieldProofNavGraph(
     container: AppContainer,
     modifier: Modifier = Modifier
 ) {
+    val settings by container.settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val metrics by container.aiEngineRepository.getPerformanceMetrics()
+        .collectAsStateWithLifecycle(initialValue = PerformanceMetrics(null, null, null, null, null, null, null))
+    val animationsEnabled = rememberAnimationsEnabled(settings.reducedMotion, metrics.thermalStatus)
+
     NavHost(
         navController = navController,
         startDestination = startDestination,
-        modifier = modifier
+        modifier = modifier,
+        enterTransition = {
+            if (animationsEnabled) {
+                slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(220)) +
+                    fadeIn(tween(220))
+            } else EnterTransition.None
+        },
+        exitTransition = {
+            if (animationsEnabled) {
+                fadeOut(tween(160))
+            } else ExitTransition.None
+        },
+        popEnterTransition = {
+            if (animationsEnabled) {
+                slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(220)) +
+                    fadeIn(tween(220))
+            } else EnterTransition.None
+        },
+        popExitTransition = {
+            if (animationsEnabled) {
+                slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(200)) +
+                    fadeOut(tween(180))
+            } else ExitTransition.None
+        }
     ) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
