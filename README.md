@@ -1,64 +1,56 @@
 # FieldProof AI — See. Verify. Act.
 
-**Offline-first, evidence-grounded Android inspection assistant transforming a standard smartphone into an autonomous audit terminal.**
+**Offline-first, evidence-grounded Android inspection assistant transforming an Android smartphone into an autonomous inventory audit terminal.**
 
 Submitted for **iQOO Builders Cup India Edition 2026 — Productivity Track**.
 
+> **CI Status**: Workflow defined in [.github/workflows/android-ci.yml](.github/workflows/android-ci.yml) (`testDebugUnitTest`, `lintDebug`, `assembleDebug`). Awaits initial remote GitHub Actions execution on push to `main`.
+
 ---
 
-## 1. Problem Statement
-Small warehouses, retail backrooms, pharmacy stockists, and field distribution hubs rely on manual paper checklists, error-prone spreadsheets, or cloud-dependent SaaS scanners that fail in basements and dead-zone bays. When stock counts differ, batches expire, or cartons arrive damaged, inspectors lack a unified offline tool that binds photographic evidence, deterministic verification, and Standard Operating Procedures (SOPs) directly into an auditable report.
+## Evaluator Quick Summary
 
-## 2. Proposed Solution
-**FieldProof AI** turns an Android smartphone into an offline inspection terminal that:
-1. Imports CSV inventory manifests (or provides a clearly labelled synthetic demo manifest).
-2. Captures barcode/QR and label OCR evidence via CameraX and bundled ML Kit models inside an ROI-aligned scan region.
-3. Computes inventory discrepancies deterministically in pure Kotlin (`VerificationEngine`) independent of any LLM.
-4. Retrieves grounded SOP procedures locally via SQLite FTS4 (`RoomSopRepository`).
-5. Optionally pairs an on-device `LiteRT-LM` model (`RULES_ONLY` fallback when unloaded or thermally constrained) to explain discrepancies and propose bounded next actions.
-6. Exports multi-page offline PDF audit reports with photographic evidence, expected/observed breakdowns, and human verification status.
+- **Problem**: Small warehouses, retail backrooms, and pharmacy stockists face unreliable basements/dead zones where cloud SaaS scanners drop out and manual spreadsheets lose photographic proof, batch/expiry checks, and SOP compliance.
+- **Solution**: FieldProof AI turns an Android `8.0+` smartphone into an offline inspection terminal uniting CameraX ROI barcode/OCR capture, deterministic Kotlin discrepancy verification, SQLite FTS4 SOP citation retrieval, optional on-device `LiteRT-LM` reasoning, and local multi-page PDF audit reports.
+- **Three Key Differentiators**:
+  1. **Deterministic Inventory Truth + Bounded AI**: Pure Kotlin rules (`VerificationEngine`) calculate missing, unexpected, quantity-mismatch, batch, and expiry discrepancies independently; the optional LLM cannot alter verified counts or override facts.
+  2. **Physical-World Prompt Security (`PromptSecurityGuard`)**: Scanned OCR label text and imported SOP chunks are wrapped inside `<untrusted_data>` isolation bounds and validated against strict SKU, evidence-ID, and `AgentActionType` allowlists.
+  3. **Explicit Execution Modes & Thermal Resilience**: Clearly distinguishes downloaded vs loaded vs `RULES_ONLY` modes, dynamically dropping frame rate and suspending optional LLM inference / animations under `SEVERE`+ `PowerManager` thermal states.
+- **Mobile Hardware Utilisation**: CameraX (`Preview`, `ImageCapture`, `ImageAnalysis` with ROI crop, torch, tap-to-focus, and `ON_PAUSE` release), bundled ML Kit Barcode `17.3.0` + Latin OCR `16.0.1`, `LiteRT-LM` (`0.10.2`) GPU/CPU execution on 64-bit (`arm64-v8a` / `x86_64`), and `PdfDocument` + `FileProvider` offline export.
+- **Verified Implementation Status (Current Audit)**:
+  - `23 / 23` JVM unit tests passing across 9 suites (`0` failures, `0` errors, `0` skipped)
+  - `lintDebug`: `0` Fatal, `0` Errors (`128` Warnings, `3` Info)
+  - `assembleDebug`: **PASS** (`126.47 MB`) | `assembleRelease`: **PASS** (`107.60 MB`, R8 minified with `proguard-rules.pro`)
+  - **Physical Hardware Note**: Core dashboard, History, SOP Library, Settings, and Dev Lab model load (`Qwen3 0.6B INT4`, GPU backend, `278 ms` cold start, `17 ms` barcode latency, `70 ms` camera analysis) were observed on **OnePlus 9 Pro (`LE2121`)**; full end-to-end physical optical scan, OCR timing, and generated LLM text inference remain pending on-device interactive capture in the current workspace.
+- **Quick-Start & Sample Fixtures**: Use [samples/sample_manifest.csv](samples/sample_manifest.csv), machine-verified EAN-13 barcode PNGs in [samples/barcodes/](samples/barcodes/), [samples/sample_sop.txt](samples/sample_sop.txt), and expected calculations in [samples/EXPECTED_RESULTS.md](samples/EXPECTED_RESULTS.md).
+- **Core Documentation**: [Idea Proposal (Round 1)](docs/IDEA_PROPOSAL.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing & Evidence](docs/TESTING.md) · [Feature Status](docs/FEATURE_STATUS.md) · [Benchmarks](docs/BENCHMARKS.md)
 
-## 3. Key Innovation & Differentiators
-- **Deterministic Truth + Bounded AI**: The LLM cannot modify manifest expectations, observed counts, or verified discrepancies.
-- **Prompt-Injection Defense**: OCR label text and SOP snippets are treated as untrusted data inside `<untrusted_data>` tags and validated against strict SKU, evidence-ID, and `AgentActionType` allowlists.
-- **Explicit Execution Modes & Thermal Safety**: Distinguishes downloaded vs loaded vs running vs thermal-paused states, automatically pausing optional LLM inference and heavy animations under `SEVERE`+ thermal conditions while keeping core inspections running.
-- **UPC-A / EAN-13 & Leading-Zero Integrity**: Treats barcode identifiers strictly as strings with zero-prefix equivalence and duplicate-frame deduplication so repeated camera frames never inflate stock counts.
+---
 
-## 4. Smartphone Hardware Utilisation
-- **CameraX (`Preview`, `ImageCapture`, `ImageAnalysis`)**: ROI-cropped capture, tap-to-focus metering, torch control, backpressure-safe frame throttling, and lifecycle `ON_PAUSE` resource release.
-- **Bundled ML Kit Vision**: Offline Barcode (`17.3.0`) and Latin OCR (`16.0.1`) running off the main thread.
-- **LiteRT-LM On-Device Inference**: CPU/GPU backend execution with `MemoryInfo` + `StatFs` preflight checks and `PowerManager` thermal throttling.
-- **App-Private Storage & `FileProvider`**: Evidence JPEGs, SOPs, reports, and optional model weights stored under `Context.filesDir` with temporary share URI grants.
+## 1. Competitive Comparison (Sourced)
 
-## 5. On-Device AI & Offline Capabilities
-- **Airplane-Mode Core Workflow**: Manifest import, camera scanning, barcode/OCR recognition, deterministic verification, SQLite FTS4 SOP retrieval, agent recommendations (`RULES_ONLY` or loaded `.litertlm`), and PDF export run 100% offline.
-- **Supported LiteRT-LM Catalog** (optional user-initiated setup in Dev Lab; weights excluded from Git/APK): `qwen3-0.6b-int4` (default), `qwen3-0.6b-int8`, `qwen2.5-1.5b-instruct`, `gemma-4-e2b-it`, and `gemma-3n-e2b-it`.
-
-## 6. Actual Feature Implementation Status
-
-> Distinguishes implemented/verified MVP modules from hardware-pending and out-of-scope features. See [docs/FEATURE_STATUS.md](docs/FEATURE_STATUS.md) and [docs/IDEA_PROPOSAL.md](docs/IDEA_PROPOSAL.md).
-
-| Feature / Module | Status | Notes |
+| Capability | Commercial Mobile Scanners (e.g., **Sortly**, **Orca Scan**) | **FieldProof AI** |
 |---|---|---|
-| Room v2 Database (9 tables + FTS4 + `MIGRATION_1_2`) | Implemented & Tested | Verified via JVM & API 35 emulator instrumentation tests |
-| RFC-4180 CSV Import & Synthetic Demo Dataset | Implemented & Tested | Leading zeros, UPC-A/EAN-13 equivalence, row/negative checks |
-| Deterministic Verification Engine (`10` Discrepancy Types) | Implemented & Tested | Independent of LLM; deduplicates repeat scans |
-| CameraX ROI Cropping, Stride-Safe YUV, Torch, Tap-Focus | Implemented — Hardware Testing Pending | Built & linted; optical field testing awaits physical phone |
-| Bundled ML Kit Barcode + Scoped Capture OCR | Implemented — Hardware Testing Pending | Packaged in APK; live label lighting/angle verification pending |
-| Local SOP RAG (`RoomSopRepository` + SQLite `FTS4`) | Implemented & Tested | `.txt`, `.md`, best-effort text `.pdf` extraction |
-| Bounded Agent + Prompt Security (`PromptSecurityGuard`) | Implemented & Tested | Allowlist validation + injection pattern defense |
-| `LiteRT-LM` Runtime & Model Manager | Experimental — Hardware Testing Pending | Compiles & links native runtime; `.litertlm` device profiling pending |
-| Offline A4 PDF Report & Share + Charts/Timeline | Implemented & Tested | Multi-page `PdfDocument`, SAF export, `FileProvider` share |
-| Automated Visual Unit Counting / Packaging Defect Classifier | Not Implemented | Explicitly requires manual quantity & damage confirmation in MVP |
+| **Offline Operation** | Offline barcode caching on device with automatic cloud sync upon reconnect ([Sortly](https://www.sortly.com/), [Orca Scan](https://orcascan.com/)) | 100% local Room + FTS4 + bundled ML Kit + local `LiteRT-LM` + offline PDF export — zero cloud account or sync required after optional setup |
+| **Inventory Discrepancy & SOP Citations** | Stock lists, QR/barcode counts, CSV/sheet export, API/webhooks | Deterministic rule engine (`10` discrepancy types) linked to offline FTS4 SOP clause retrieval per anomaly |
+| **On-Device AI & Prompt Safety** | Primarily rule/template/workflow automation without sandboxed local LLM inspection agents | Optional `LiteRT-LM` bounded proposal agent + explicit `<untrusted_data>` OCR/SOP injection guard + `RULES_ONLY` fallback |
+| **Pricing Model** | Freemium with recurring SaaS tiers (~$20–$299/mo by users/items/rows) | Open-source standalone APK (`Apache-2.0` codebase + user-controlled weights) with no recurring license fee |
 
-## 7. Technology Stack
-- **Language / UI**: Kotlin `2.2.21`, Jetpack Compose (BOM `2024.09.00`), Material 3, Navigation Compose
-- **Persistence & Settings**: Room `2.7.1` (KSP `2.2.21-2.0.5`, SQLite FTS4), DataStore Preferences
-- **Camera & Vision**: CameraX `1.3.4`, Google ML Kit Barcode Scanning `17.3.0`, ML Kit Text Recognition `16.0.1`
-- **On-Device AI**: LiteRT-LM (`com.google.ai.edge.litertlm:litertlm-android:0.10.2`)
-- **PDF & Build**: Android `PdfDocument`, Gradle `8.7`, AGP `8.5.2`, `minSdk 26`, `targetSdk 35`
+---
 
-## 8. System Architecture
+## 2. Actual Application Screenshots (OnePlus 9 Pro Hardware)
+
+Captured from an installed build on **OnePlus 9 Pro (`LE2121`)** (with status bar clutter trimmed):
+
+| Inspection Hub (`01_dashboard.png`) | SOP Library (`02_sop_library.png`) | Device Intelligence Lab (`03_device_intelligence_lab.png`) | History (`04_history.png`) | Settings (`05_settings.png`) |
+|---|---|---|---|---|
+| ![Dashboard](docs/screenshots/01_dashboard.png) | ![SOP Library](docs/screenshots/02_sop_library.png) | ![Dev Lab](docs/screenshots/03_device_intelligence_lab.png) | ![History](docs/screenshots/04_history.png) | ![Settings](docs/screenshots/05_settings.png) |
+
+> Camera live scan, confirmation sheet, and PDF report screens await interactive optical captures on a connected physical device.
+
+---
+
+## 3. System Architecture & Inspection Workflow
 
 ```mermaid
 flowchart TB
@@ -66,14 +58,10 @@ flowchart TB
     VM["ViewModels (StateFlow + Lifecycle Collection)"]
     DOM["Domain Layer (VerificationEngine, InspectionAgentEngine, PromptSecurityGuard, ReportBuilder)"]
     DATA["Data Layer (Room v2 + FTS4, CameraX, ML Kit, LiteRT-LM, PdfDocument, DataStore)"]
-    HW["Device Hardware (Camera, Torch, Storage, Thermal & Memory APIs)"]
+    HW["Device Hardware (Camera, Torch, Storage, PowerManager Thermal & Memory APIs)"]
 
     UI --> VM --> DOM --> DATA --> HW
 ```
-
-See detailed architecture in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-## 9. Inspection Workflow
 
 ```mermaid
 flowchart LR
@@ -87,51 +75,60 @@ flowchart LR
     Finish --> Report["9. Charts, Timeline, Offline PDF & Share"]
 ```
 
-## 10. Visual Verification & Screenshots
-- UI screens verified live on the **Android 15 (`API 35`) emulator** (`OnboardingScreen`, `InventoryScreen`, `ReportScreen`). Physical smartphone optical camera/thermal screenshots are pending hardware availability.
+---
 
-## 11. Installation & Build Instructions
+## 4. Technology Stack & Verified Compatibility Matrix
+
+| Component | Verified Version / Requirement | Notes |
+|---|---|---|
+| Language & Kotlin Compiler | Kotlin `2.2.21` / Compose BOM `2024.09.00` | KSP `2.2.21-2.0.5` (`room-compiler`) |
+| Android Gradle Plugin / Wrapper | AGP `8.7.3` / Gradle `8.9` | Officially supports `compileSdk 35`; minor harmless R8 metadata warnings on Kotlin 2.2 release minify |
+| Android SDK & JVM | `minSdk 26` (Android 8.0) · `compileSdk 35` · `targetSdk 35` · JDK `21` | `litertlm-android:0.10.2` compiles against JVM 21 bytecode |
+| Persistence & Settings | Room `2.7.1` (SQLite FTS4 + `MIGRATION_1_2`) · DataStore `1.1.1` | 9 entities + FTS4 virtual table |
+| Camera & Offline Vision | CameraX `1.3.4` · ML Kit Barcode `17.3.0` · ML Kit OCR `16.0.1` | ABIs packaged: `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` |
+| On-Device LLM | `com.google.ai.edge.litertlm:litertlm-android:0.10.2` | Native `liblitertlm_jni.so` supports 64-bit **`arm64-v8a` & `x86_64`** only (`RULES_ONLY` works on all ABIs) |
+
+Supported LiteRT-LM candidates (optional download in Dev Lab; weights stay out of Git and APK): `qwen3-0.6b-int4` (default), `qwen3-0.6b-int8`, `qwen2.5-1.5b-instruct`, `gemma-4-e2b-it`, and `gemma-3n-e2b-it`.
+
+---
+
+## 5. Build, Test, and Installation Instructions
 
 ### Prerequisites
-- JDK 21 (`litertlm-android:0.10.2` compiles against JVM 21 bytecode)
-- Android SDK Platform 35 (`platforms;android-35`, `build-tools;35.0.0`, `platform-tools`)
+- **JDK 21** (`JAVA_HOME` configured)
+- **Android SDK** (`platforms;android-35`, `build-tools;35.0.0`, `platform-tools`)
 
-### CLI Commands (Windows PowerShell)
+### CLI Build & Verification Commands (Windows PowerShell)
 ```powershell
+.\gradlew.bat --version
 .\gradlew.bat testDebugUnitTest
 .\gradlew.bat lintDebug
 .\gradlew.bat assembleDebug
+.\gradlew.bat assembleRelease
 ```
 
-## 12. APK Availability & GitHub Releases
-- **Local Debug APK Path** (after build): `app/build/outputs/apk/debug/app-debug.apk` (`~127 MB`, bundling native ML Kit + LiteRT-LM libraries).
-- Large `.apk` and `.litertlm` binaries are excluded from Git source history via [.gitignore](.gitignore). For evaluator distribution, upload `app-debug.apk` as an asset under **GitHub Releases**.
-- **USB Installation**:
+### APK Availability & USB Phone Installation
+- **Debug APK Output**: `app/build/outputs/apk/debug/app-debug.apk` (`126.47 MB`)
+- **Release APK Output (unsigned, R8-minified)**: `app/build/outputs/apk/release/app-release-unsigned.apk` (`107.60 MB`)
+- Binary `.apk` and `.litertlm` files stay out of Git history via [.gitignore](.gitignore). Distribute tested builds through **GitHub Releases**.
+- **USB Install (Preserving App Data)**:
 ```powershell
 adb install -r "app\build\outputs\apk\debug\app-debug.apk"
 adb shell am start -n com.fieldproof.ai/.MainActivity
 ```
 
-## 13. Testing Instructions & Synthetic Demo Data
-See [docs/TESTING.md](docs/TESTING.md) for the complete test matrix (`21/21` unit tests across 9 suites, emulator UI tests, and Airplane Mode test steps). A clearly labelled synthetic CSV dataset is built into [SampleDatasetProvider.kt](app/src/main/java/com/fieldproof/ai/data/local/SampleDatasetProvider.kt) (`DEMO-SKU-001`..`DEMO-SKU-004`) and is never represented as commercial warehouse data.
+---
 
-## 14. Performance Policy
-All performance metrics shown in **Dev Lab** (`coldStartMs`, `cameraFrameLatencyMs`, `barcodeLatencyMs`, `ocrLatencyMs`, `firstTokenLatencyMs`, `inferenceLatencyMs`, memory, thermal status, battery delta) are collected live at runtime via `PerformanceMonitor`. Unmeasured operations display `—`; see [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+## 6. Known Limitations & Future Roadmap
 
-## 15. Business Viability & Real-World Impact
-- **Target Customers**: SME warehouses, pharmacy stockists, e-commerce dark stores, and third-party logistics (3PL) receiving docks in bandwidth-constrained zones.
-- **Real-World Impact**: Eliminates cloud connectivity blockers, speeds receiving discrepancy sign-off with timestamped photo trails and SOP citations, and preserves audit accountability via immutable human-in-the-loop confirmations.
+- **Current MVP Scope Limits**: Physical quantity counts and damaged-carton classification require explicit inspector confirmation rather than zero-shot visual counting; PDF SOP ingestion reads selectable text streams (image-only scanned PDFs require `.txt`/`.md`); optional `.litertlm` downloads require one-time internet unless sideloaded into private filesDir.
+- **Next Milestones**: Extended physical phone optical scan + live `.litertlm` prompt latency capture (including Airplane Mode LLM evaluation) and GitHub Releases APK publication when Round 2 permits binary submission.
 
-## 16. Known Limitations & Future Roadmap
-- **Limitations**: Physical unit counting and carton damage require manual inspector confirmation in MVP; PDF SOP ingestion supports selectable text streams (scanned-image PDFs require `.txt`/`.md` or OCR); `LiteRT-LM` model download requires one-time connectivity when not sideloaded.
-- **Roadmap**: Physical device optical + NPU/GPU latency profiling (`iQOO` flagship validation), optional evaluated defective-packaging classifier, and signed release builds via GitHub Releases.
+---
 
-## 17. Developer Information
-- **Developer**: Mayank Bhashkar Pathak
-- **Institution**: Rungta International Skills University
-- **Track**: Productivity — iQOO Builders Cup India Edition 2026
+## 7. Developer, Licenses & AI Disclosure
+
+- **Developer**: Mayank Bhashkar Pathak — Rungta International Skills University (`Track: Productivity — iQOO Builders Cup India Edition 2026`)
 - **Repository**: https://github.com/alfacodermbp/FieldProof-AI
-
-## 18. Licenses & AI Tool Disclosures
-- Third-party dependencies and model licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [docs/MODEL_CARD.md](docs/MODEL_CARD.md).
-- Coding, architectural refactoring, and verification assistance involved AI engineering tools under direct author review and repository verification.
+- **Licenses & Notices**: See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [docs/MODEL_CARD.md](docs/MODEL_CARD.md).
+- **AI Assistance Disclosure**: Engineering assistance was used for architecture refactoring, test authoring, and documentation review under full author oversight and build verification.

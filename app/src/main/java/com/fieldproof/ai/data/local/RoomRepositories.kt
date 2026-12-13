@@ -259,6 +259,10 @@ class RoomInventoryRepository(
                     source = runCatching { ManifestSource.valueOf(it.source) }.getOrDefault(ManifestSource.CSV_IMPORT)
                 )
             }
+        }.onStart {
+            if (manifestId == SampleDatasetProvider.SAMPLE_MANIFEST_ID) {
+                refreshSampleBarcodesSafely()
+            }
         }.flowOn(Dispatchers.IO)
 
     override fun getAllManifests(): Flow<List<Manifest>> =
@@ -310,8 +314,36 @@ class RoomInventoryRepository(
 
     override suspend fun loadSampleManifest(): Manifest = withContext(Dispatchers.IO) {
         val sample = SampleDatasetProvider.buildSampleManifest()
+        val existing = dao.getManifestOnce(SampleDatasetProvider.SAMPLE_MANIFEST_ID)
+        if (existing != null) {
+            refreshSampleBarcodesSafely()
+            val refreshedItems = dao.getItemsForManifestOnce(SampleDatasetProvider.SAMPLE_MANIFEST_ID)
+                .map { it.toDomain() }
+            if (refreshedItems.isNotEmpty()) {
+                return@withContext sample.copy(
+                    items = refreshedItems,
+                    importedAt = Instant.ofEpochMilli(existing.importedAtEpochMs)
+                )
+            }
+        }
         persistManifest(sample)
         sample
+    }
+
+    /**
+     * Updates legacy sample barcodes in-place without deleting user-entered observed quantities
+     * or modifying any user-imported manifests.
+     */
+    private suspend fun refreshSampleBarcodesSafely() {
+        SampleDatasetProvider.buildSampleManifest().items.forEach { sampleItem ->
+            sampleItem.barcode?.let { validBarcode ->
+                dao.updateItemBarcodeIfChanged(
+                    manifestId = SampleDatasetProvider.SAMPLE_MANIFEST_ID,
+                    sku = sampleItem.sku,
+                    newBarcode = validBarcode
+                )
+            }
+        }
     }
 
     override suspend fun updateItemObservation(

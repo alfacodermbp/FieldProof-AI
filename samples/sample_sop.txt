@@ -1,0 +1,14 @@
+# Warehouse Receiving & Discrepancy SOP (Sample Demo)
+
+# Section 1: Barcode Verification and Evidence Capture
+Every received SKU must be verified against the active manifest using a clear, well-lit label photograph.
+If the barcode is missing, smudged, or captured with motion blur, capture a clean rescan before recording counts.
+Never increment stock counts from repeated scans of the same physical unit without manual physical count confirmation.
+
+# Section 2: Quantity Mismatch and Unexpected Items
+When observed physical quantity differs from expected manifest quantity, flag a QUANTITY_MISMATCH discrepancy and perform a second physical count in the bin before supervisor sign-off.
+Unexpected items not listed on the manifest must be quarantined in the holding bay and logged with photographic evidence.
+
+# Section 3: Batch Numbers, Expiry Dates, and Packaging Damage
+Items carrying a batch number or expiry date must have both fields compared against the manifest. Expired stock or batches within 30 days of expiry must be segregated immediately.
+Any crushed, torn, or moisture-compromised carton requires manual human confirmation as SUSPECTED_DAMAGE before release.

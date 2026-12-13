@@ -42,7 +42,9 @@ object CsvManifestParser {
         "lot" to "batch_number",
         "expiry_date" to "expiry_date",
         "expiry" to "expiry_date",
-        "exp_date" to "expiry_date"
+        "exp_date" to "expiry_date",
+        "barcode_format" to "barcode_format",
+        "format" to "barcode_format"
     )
 
     private val REQUIRED_CANONICAL = setOf("sku", "name", "expected_qty")
@@ -110,6 +112,7 @@ object CsvManifestParser {
             val sku = field("sku")
             val name = field("name")
             val barcode = field("barcode")
+            val barcodeFormat = field("barcode_format")
             val qtyRaw = field("expected_qty")
             val batch = field("batch_number")
             val expiry = field("expiry_date")
@@ -140,6 +143,13 @@ object CsvManifestParser {
             if (barcode != null && !seenBarcodes.add(barcode)) {
                 errors += CsvValidationIssue(rowNum, "barcode", "Duplicate barcode '$barcode'.")
                 rowValid = false
+            }
+            if (barcode != null && !barcodeFormat.isNullOrBlank()) {
+                val fmtError = validateDeclaredBarcodeChecksum(barcode, barcodeFormat)
+                if (fmtError != null) {
+                    errors += CsvValidationIssue(rowNum, "barcode", fmtError)
+                    rowValid = false
+                }
             }
 
             if (rowValid && sku != null && name != null && qty != null) {
@@ -235,5 +245,36 @@ object CsvManifestParser {
         }
         out += cur.toString()
         return out
+    }
+
+    /**
+     * Validates GS1 check digits only when [barcodeFormat] explicitly declares `EAN-13`/`EAN13`
+     * or `UPC-A`/`UPCA`. Arbitrary SKU, QR, or Code 128 identifiers pass unmodified.
+     */
+    private fun validateDeclaredBarcodeChecksum(barcode: String, barcodeFormat: String?): String? {
+        val normFormat = barcodeFormat?.trim()?.uppercase()?.replace("-", "")?.replace("_", "")
+        if (normFormat.isNullOrBlank()) return null
+        return when (normFormat) {
+            "EAN13" -> if (isValidEan13(barcode)) null else "Invalid EAN-13 checksum (check digit): '$barcode'"
+            "UPCA" -> if (isValidUpcA(barcode)) null else "Invalid UPC-A checksum (check digit): '$barcode'"
+            else -> null
+        }
+    }
+
+    fun isValidEan13(code: String): Boolean = isValidGtinCheckDigit(code, 13)
+
+    fun isValidUpcA(code: String): Boolean = isValidGtinCheckDigit(code, 12)
+
+    private fun isValidGtinCheckDigit(code: String, expectedLength: Int): Boolean {
+        if (code.length != expectedLength || !code.all { it.isDigit() }) return false
+        var weightedSum = 0
+        // Iterate digits excluding the trailing check digit from right to left (odd positions weight 3).
+        for (offsetFromRight in 1 until expectedLength) {
+            val digit = code[expectedLength - 1 - offsetFromRight] - '0'
+            val weight = if (offsetFromRight % 2 == 1) 3 else 1
+            weightedSum += digit * weight
+        }
+        val expectedCheck = (10 - (weightedSum % 10)) % 10
+        return (code.last() - '0') == expectedCheck
     }
 }

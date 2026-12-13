@@ -1,0 +1,5 @@
+sku,product_name,barcode,barcode_format,expected_quantity,batch_number,expiry_date
+DEMO-SKU-001,Wireless Inspection Scanner (Sample),8901030895517,EAN-13,4,BATCH-S01,2027-08-30
+DEMO-SKU-002,Industrial Thermal Label Roll (Sample),8901491101837,EAN-13,10,BATCH-S02,2027-12-31
+DEMO-SKU-003,USB-C Calibration Hub (Sample),8901725121235,EAN-13,6,BATCH-S03,
+DEMO-SKU-004,Protective Packaging Seal Pack (Sample),8902080102037,EAN-13,12,BATCH-S04,2026-10-01

@@ -14,7 +14,7 @@ class IdentifierExtractorTest {
         id = "m-ext",
         name = "Ext Test",
         items = listOf(
-            InventoryItem("SKU-001", "Scanner", "8901030895512", 4, null, null, "BATCH-S01", "2027-08-30"),
+            InventoryItem("SKU-001", "Scanner", "8901030895517", 4, null, null, "BATCH-S01", "2027-08-30"),
             InventoryItem("SKU-UPC", "UPC Carton", "012345678905", 8, null, null, null, null)
         ),
         importedAt = Instant.now(),
@@ -24,7 +24,7 @@ class IdentifierExtractorTest {
     @Test
     fun `extracts barcode, batch, and normalized ISO expiry cleanly`() {
         val result = IdentifierExtractor.extractAndMatch(
-            barcodes = listOf("8901030895512"),
+            barcodes = listOf("8901030895517"),
             ocrText = "ITEM SKU-001\nBATCH: BATCH-S02\nEXP: 30/08/2027",
             manifest = manifest
         )
@@ -65,7 +65,7 @@ class IdentifierExtractorTest {
             items = manifest.items + InventoryItem("SKU-002", "Label", "8901491101837", 10, null, null)
         )
         val result = IdentifierExtractor.extractAndMatch(
-            barcodes = listOf("8901030895512", "8901491101837"),
+            barcodes = listOf("8901030895517", "8901491101837"),
             ocrText = null,
             manifest = twoItemManifest
         )

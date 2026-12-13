@@ -39,6 +39,9 @@ interface ManifestDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItems(items: List<InventoryItemEntity>)
 
+    @Query("UPDATE inventory_items SET barcode = :newBarcode WHERE manifest_id = :manifestId AND sku = :sku AND barcode != :newBarcode")
+    suspend fun updateItemBarcodeIfChanged(manifestId: String, sku: String, newBarcode: String)
+
     @Transaction
     suspend fun insertManifestWithItems(manifest: ManifestEntity, items: List<InventoryItemEntity>) {
         insertManifest(manifest)

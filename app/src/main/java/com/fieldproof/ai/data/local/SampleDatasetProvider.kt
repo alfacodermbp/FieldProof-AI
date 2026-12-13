@@ -16,10 +16,10 @@ object SampleDatasetProvider {
 
     val SAMPLE_CSV: String = """
         sku,product_name,barcode,expected_quantity,batch_number,expiry_date
-        DEMO-SKU-001,Wireless Inspection Scanner (Sample),8901030895512,4,BATCH-S01,2027-08-30
+        DEMO-SKU-001,Wireless Inspection Scanner (Sample),8901030895517,4,BATCH-S01,2027-08-30
         DEMO-SKU-002,Industrial Thermal Label Roll (Sample),8901491101837,10,BATCH-S02,2027-12-31
-        DEMO-SKU-003,USB-C Calibration Hub (Sample),8901725121234,6,BATCH-S03,
-        DEMO-SKU-004,Protective Packaging Seal Pack (Sample),8902080102030,12,BATCH-S04,2026-10-01
+        DEMO-SKU-003,USB-C Calibration Hub (Sample),8901725121235,6,BATCH-S03,
+        DEMO-SKU-004,Protective Packaging Seal Pack (Sample),8902080102037,12,BATCH-S04,2026-10-01
     """.trimIndent()
 
     fun buildSampleManifest(): Manifest = Manifest(
@@ -28,10 +28,10 @@ object SampleDatasetProvider {
         source = ManifestSource.SAMPLE,
         importedAt = Instant.now(),
         items = listOf(
-            InventoryItem("DEMO-SKU-001", "Wireless Inspection Scanner (Sample)", "8901030895512", 4, null, null, "BATCH-S01", "2027-08-30"),
+            InventoryItem("DEMO-SKU-001", "Wireless Inspection Scanner (Sample)", "8901030895517", 4, null, null, "BATCH-S01", "2027-08-30"),
             InventoryItem("DEMO-SKU-002", "Industrial Thermal Label Roll (Sample)", "8901491101837", 10, null, null, "BATCH-S02", "2027-12-31"),
-            InventoryItem("DEMO-SKU-003", "USB-C Calibration Hub (Sample)", "8901725121234", 6, null, null, "BATCH-S03", null),
-            InventoryItem("DEMO-SKU-004", "Protective Packaging Seal Pack (Sample)", "8902080102030", 12, null, null, "BATCH-S04", "2026-10-01")
+            InventoryItem("DEMO-SKU-003", "USB-C Calibration Hub (Sample)", "8901725121235", 6, null, null, "BATCH-S03", null),
+            InventoryItem("DEMO-SKU-004", "Protective Packaging Seal Pack (Sample)", "8902080102037", 12, null, null, "BATCH-S04", "2026-10-01")
         )
     )
 
