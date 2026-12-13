@@ -47,7 +47,7 @@ jobs:
 
       - name: Upload unit test & lint reports
         if: always()
-        uses: gradle/actions/upload-artifact@v4
+        uses: actions/upload-artifact@v4
         with:
           name: fieldproof-reports
           path: |
