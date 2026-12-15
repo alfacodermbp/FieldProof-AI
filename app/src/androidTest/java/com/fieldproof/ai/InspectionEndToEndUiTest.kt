@@ -13,6 +13,7 @@ import com.fieldproof.ai.ui.screens.inventory.InventoryScreen
 import com.fieldproof.ai.ui.screens.report.ReportScreen
 import com.fieldproof.ai.ui.theme.FieldProofTheme
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,6 +53,45 @@ class InspectionEndToEndUiTest {
             )
         }
         return container
+    }
+
+    @Test
+    fun finalizingPreservesObservationAndEvidenceInReport() {
+        val id = "ui-test-finalization"
+        val container = seedSampleInspection(id)
+        runBlocking {
+            val inspection = container.inspectionRepository.getInspection(id)!!
+            val observation = com.fieldproof.ai.domain.model.ScanObservation(
+                "test-final-scan", id, "8901030895517", null, "test-evidence.jpg",
+                "DEMO-SKU-001", 2, Instant.now()
+            )
+            container.scanRepository.saveObservation(observation)
+            container.inspectionRepository.commitChanges {
+                container.inspectionRepository.updateInspection(
+                    inspection.copy(status = InspectionStatus.FLAGGED, completedAt = Instant.now())
+                )
+            }
+            val saved = container.scanRepository.getObservations(id).first()
+            org.junit.Assert.assertTrue(saved.any { it.id == observation.id && it.confirmedQty == 2 })
+            val report = container.reportRepository.generateReport(id)
+            org.junit.Assert.assertTrue(report.evidenceUris.contains("test-evidence.jpg"))
+            org.junit.Assert.assertEquals(3, report.discrepancies.count {
+                it.type == com.fieldproof.ai.domain.model.DiscrepancyType.MISSING
+            })
+        }
+    }
+
+    @Test
+    fun freshDemoKeepsPriorCountsIsolated() {
+        val container = seedSampleInspection("ui-test-isolation")
+        runBlocking {
+            val prior = container.inspectionRepository.getInspection("ui-test-isolation")!!.manifestId!!
+            val fresh = container.inventoryRepository.loadSampleManifest()
+            org.junit.Assert.assertNotEquals(prior, fresh.id)
+            org.junit.Assert.assertTrue(fresh.items.all { it.observedQty == null })
+            val original = container.inventoryRepository.getManifest(prior).first()!!
+            org.junit.Assert.assertEquals(2, original.items.single { it.sku == "DEMO-SKU-001" }.observedQty)
+        }
     }
 
     @Test

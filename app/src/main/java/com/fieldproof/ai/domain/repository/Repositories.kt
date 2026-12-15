@@ -6,6 +6,7 @@ import com.fieldproof.ai.domain.model.*
 import kotlinx.coroutines.flow.Flow
 
 interface InspectionRepository {
+    suspend fun commitChanges(write: suspend () -> Unit) = write()
     fun getAllInspections(): Flow<List<Inspection>>
     suspend fun getInspection(id: String): Inspection?
     suspend fun saveInspection(inspection: Inspection)

@@ -259,7 +259,7 @@ fun DevLabScreen(container: AppContainer, onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                 }
                 val engineReady = state.engineStatus == EngineStatus.Ready
-                AccentButton(
+                FieldProofActionButton(
                     text = if (state.isBenchmarkRunning) "Running…" else "Run LLM Benchmark",
                     onClick = vm::runBenchmark,
                     enabled = engineReady && !state.isBenchmarkRunning,
@@ -309,7 +309,7 @@ private fun ModelSetupActions(
                         if (engineStatus == EngineStatus.Ready) {
                             SecondaryButton("Unload Engine", onClick = onUnload, modifier = Modifier.weight(1f))
                         } else {
-                            AccentButton(
+                            FieldProofActionButton(
                                 text = if (isLoading) "Loading…" else "Load Model",
                                 onClick = onLoad,
                                 enabled = !isLoading,
@@ -327,11 +327,11 @@ private fun ModelSetupActions(
                 }
                 is ModelSetupState.Failed -> {
                     Text(setupState.message, style = MaterialTheme.typography.bodySmall, color = Critical)
-                    AccentButton("Retry Setup Download", onClick = onDownload, modifier = Modifier.fillMaxWidth())
+                    FieldProofActionButton("Retry Setup Download", onClick = onDownload, modifier = Modifier.fillMaxWidth())
                 }
                 ModelSetupState.NotInstalled -> {
                     Text("Selected model ($selectedModelId) is not downloaded locally.", style = MaterialTheme.typography.bodySmall, color = OnSurface)
-                    AccentButton("Download Selected Model", onClick = onDownload, modifier = Modifier.fillMaxWidth())
+                    FieldProofActionButton("Download Selected Model", onClick = onDownload, modifier = Modifier.fillMaxWidth())
                 }
             }
         }

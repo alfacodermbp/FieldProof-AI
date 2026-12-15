@@ -11,6 +11,11 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,11 +27,13 @@ import com.fieldproof.ai.ui.theme.*
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     container: AppContainer,
     onNewInspection: (String) -> Unit,
     onResumeInspection: (String) -> Unit,
+    onOpenReport: (String) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSop: () -> Unit,
     onOpenDevLab: () -> Unit,
@@ -44,11 +51,9 @@ fun HomeScreen(
             }
         }
     )
+    val error by vm.creationError.collectAsStateWithLifecycle()
     val state by vm.uiState.collectAsStateWithLifecycle()
-    val settings by container.settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
-    val metrics by container.aiEngineRepository.getPerformanceMetrics()
-        .collectAsStateWithLifecycle(initialValue = PerformanceMetrics(null, null, null, null, null, null, null))
-    val animationsEnabled = rememberAnimationsEnabled(settings.reducedMotion, metrics.thermalStatus)
+    val animationsEnabled = LocalMotionEnabled.current
 
     Scaffold(
         containerColor = Background,
@@ -56,7 +61,6 @@ fun HomeScreen(
             HomeBottomBar(
                 onHistory = onOpenHistory,
                 onSop = onOpenSop,
-                onDevLab = onOpenDevLab,
                 onSettings = onOpenSettings
             )
         }
@@ -67,32 +71,53 @@ fun HomeScreen(
                 .padding(padding),
             contentPadding = PaddingValues(bottom = 16.dp)
         ) {
-            // Header with subtle floating 3D intelligence core behind text
             item {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 28.dp)
+                Column(
+                    Modifier.fillMaxWidth().drawWithCache {
+                        val light = Brush.radialGradient(
+                            listOf(Success.copy(.21f), Color.Transparent),
+                            Offset(size.width * .82f, size.height * .42f), size.width * .62f
+                        )
+                        val grid = Success.copy(.075f)
+                        val step = 26.dp.toPx()
+                        onDrawBehind {
+                            drawRect(light)
+                            for (i in 0..(size.width / step).toInt()) {
+                                drawLine(grid, Offset(i * step, 0f), Offset(i * step, size.height))
+                            }
+                            for (i in 0..(size.height / step).toInt()) {
+                                drawLine(grid, Offset(0f, i * step), Offset(size.width, i * step))
+                            }
+                        }
+                    }.padding(horizontal = 20.dp, vertical = 22.dp)
                 ) {
-                    IntelligenceCubeCore(
-                        animate = animationsEnabled,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .size(96.dp)
-                    )
-                    Column(Modifier.align(Alignment.CenterStart)) {
-                        Text("FieldProof", style = MaterialTheme.typography.labelSmall, color = Accent)
-                        Spacer(Modifier.height(4.dp))
-                        Text("Inspection Hub", style = MaterialTheme.typography.headlineMedium, color = OnBackground)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.VerifiedUser, null, tint = Accent, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(9.dp))
+                        Text("FIELDPROOF AI", fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
+                            style = MaterialTheme.typography.titleMedium, color = OnBackground)
                     }
+                    Spacer(Modifier.height(18.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("See.\nVerify.", style = MaterialTheme.typography.displayLarge,
+                                fontWeight = FontWeight.Bold, color = OnBackground)
+                            Text("Act.", style = MaterialTheme.typography.displayLarge,
+                                fontWeight = FontWeight.Bold, color = Accent)
+                        }
+                        IntelligenceCubeCore(animationsEnabled, Modifier.fillMaxWidth(.45f).aspectRatio(1f))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Intelligent inspections. Verifiable evidence.",
+                        style = MaterialTheme.typography.bodyMedium, color = OnSurface)
                 }
             }
 
-            // Status chips row
             item {
-                Row(
-                    Modifier.padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val engineLabel = when (state.engineStatus) {
                         EngineStatus.Ready -> "Local LLM ready"
@@ -102,14 +127,15 @@ fun HomeScreen(
                     }
                     StatusChip(label = engineLabel, isActive = state.engineStatus == EngineStatus.Ready)
                     StatusChip(
-                        label = if (state.isOnline) "Network available (offline-ready)" else "Offline mode",
+                        label = if (state.isOnline) "Online / Offline-ready" else "Offline mode",
                         isActive = !state.isOnline
                     )
                 }
-                Spacer(Modifier.height(24.dp))
+
             }
 
             // Active inspection banner
+            error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
             if (state.activeInspection != null) {
                 item {
                     val active = state.activeInspection!!
@@ -130,20 +156,20 @@ fun HomeScreen(
             // New inspection CTA
             item {
                 Box(Modifier.padding(horizontal = 20.dp)) {
-                    AccentButton(
+                    FieldProofActionButton(
                         text = "New Inspection",
                         onClick = { vm.startNewInspection(onNewInspection) },
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Outlined.Add, null, modifier = Modifier.size(20.dp)) }
                     )
                 }
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(24.dp))
             }
 
             // Quick actions
             item {
                 Text(
-                    "Quick access",
+                    "QUICK ACCESS",
                     style = MaterialTheme.typography.labelSmall,
                     color = OnSurface,
                     modifier = Modifier.padding(horizontal = 20.dp)
@@ -157,13 +183,13 @@ fun HomeScreen(
                     QuickActionCard(Icons.AutoMirrored.Outlined.MenuBook, "SOPs", onClick = onOpenSop, Modifier.weight(1f))
                     QuickActionCard(Icons.Outlined.Science, "Dev Lab", onClick = onOpenDevLab, Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(24.dp))
             }
 
             // Recent inspections
             item {
                 Text(
-                    "Recent activity",
+                    "RECENT ACTIVITY",
                     style = MaterialTheme.typography.labelSmall,
                     color = OnSurface,
                     modifier = Modifier.padding(horizontal = 20.dp)
@@ -186,7 +212,9 @@ fun HomeScreen(
                     InspectionRow(
                         inspection = inspection,
                         onClick = {
-                            if (inspection.manifestId.isNullOrBlank()) {
+                            if (inspection.status != InspectionStatus.IN_PROGRESS) {
+                                onOpenReport(inspection.id)
+                            } else if (inspection.manifestId.isNullOrBlank()) {
                                 onNewInspection(inspection.id)
                             } else {
                                 onResumeInspection(inspection.id)
@@ -223,9 +251,7 @@ private fun ActiveInspectionBanner(inspection: Inspection, onResume: () -> Unit)
                 Text("In progress", style = MaterialTheme.typography.labelSmall, color = Warning)
                 Text(inspection.name, style = MaterialTheme.typography.titleMedium, color = OnBackground)
             }
-            TextButton(onClick = onResume, colors = ButtonDefaults.textButtonColors(contentColor = Accent)) {
-                Text("Resume")
-            }
+            SecondaryButton("Resume", onClick = onResume)
         }
     }
 }
@@ -282,38 +308,50 @@ private fun InspectionRow(inspection: Inspection, onClick: () -> Unit) {
 private fun HomeBottomBar(
     onHistory: () -> Unit,
     onSop: () -> Unit,
-    onDevLab: () -> Unit,
     onSettings: () -> Unit
 ) {
-    NavigationBar(containerColor = Surface) {
-        NavigationBarItem(
-            selected = true,
-            onClick = {},
-            icon = { Icon(Icons.Outlined.Home, null) },
-            label = { Text("Home") },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = Accent,
-                selectedTextColor = Accent,
-                indicatorColor = SurfaceElevated
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun select(destination: () -> Unit) {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        destination()
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(34.dp),
+        border = BorderStroke(1.dp, BorderSubtle),
+        color = Surface
+    ) {
+        NavigationBar(containerColor = Surface, windowInsets = WindowInsets(0)) {
+            NavigationBarItem(
+                selected = true,
+                onClick = {},
+                icon = { Icon(Icons.Outlined.Home, null, Modifier.size(27.dp)) },
+                label = { Text("Home") },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Accent,
+                    selectedTextColor = Accent,
+                    indicatorColor = Accent.copy(.14f)
+                )
             )
-        )
-        NavigationBarItem(
-            selected = false,
-            onClick = onHistory,
-            icon = { Icon(Icons.Outlined.History, null) },
-            label = { Text("History") }
-        )
-        NavigationBarItem(
-            selected = false,
-            onClick = onSop,
-            icon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
-            label = { Text("SOPs") }
-        )
-        NavigationBarItem(
-            selected = false,
-            onClick = onSettings,
-            icon = { Icon(Icons.Outlined.Settings, null) },
-            label = { Text("Settings") }
-        )
+            NavigationBarItem(
+                selected = false,
+                onClick = { select(onHistory) },
+                icon = { Icon(Icons.Outlined.History, null) },
+                label = { Text("History") }
+            )
+            NavigationBarItem(
+                selected = false,
+                onClick = { select(onSop) },
+                icon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
+                label = { Text("SOPs") }
+            )
+            NavigationBarItem(
+                selected = false,
+                onClick = { select(onSettings) },
+                icon = { Icon(Icons.Outlined.Settings, null) },
+                label = { Text("Settings") }
+            )
+        }
     }
 }

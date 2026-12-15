@@ -230,7 +230,8 @@ data class AgentAction(
     val targetSku: String? = null,
     val evidenceIds: List<String> = emptyList(),
     val requiresHumanConfirmation: Boolean = true,
-    val executionMode: AiExecutionMode = AiExecutionMode.RULES_ONLY
+    val executionMode: AiExecutionMode = AiExecutionMode.RULES_ONLY,
+    val discrepancyId: String? = null
 )
 
 data class AgentActionLog(

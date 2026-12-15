@@ -38,3 +38,11 @@ local.properties
 # OS generated
 .DS_Store
 Thumbs.db
+
+# Private environment and signing material
+.env
+.env.*
+!.env.example
+key.properties
+*.p12
+*.pem

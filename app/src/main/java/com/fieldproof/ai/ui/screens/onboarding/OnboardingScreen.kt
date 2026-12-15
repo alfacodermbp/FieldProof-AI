@@ -23,8 +23,9 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import com.fieldproof.ai.di.AppContainer
 import com.fieldproof.ai.domain.model.EngineStatus
-import com.fieldproof.ai.ui.components.AccentButton
+import com.fieldproof.ai.ui.components.FieldProofActionButton
 import com.fieldproof.ai.ui.components.StatusChip
+import com.fieldproof.ai.ui.components.LocalMotionEnabled
 import com.fieldproof.ai.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -70,6 +71,7 @@ fun OnboardingScreen(
             "Connect an on-device AI model to unlock intelligent inspection guidance.")
     )
 
+    val animate = LocalMotionEnabled.current
     val pager = rememberPagerState { pages.size }
 
     Box(
@@ -118,7 +120,7 @@ fun OnboardingScreen(
         ) {
             val isLast = pager.currentPage == pages.lastIndex
             val isCameraPage = pager.currentPage == 2
-            AccentButton(
+            FieldProofActionButton(
                 text = when {
                     isLast -> "Start Inspecting"
                     isCameraPage && !cameraGranted -> "Grant Camera & Continue"
@@ -134,7 +136,10 @@ fun OnboardingScreen(
                         if (isCameraPage && !cameraGranted) {
                             permissionLauncher.launch(Manifest.permission.CAMERA)
                         }
-                        scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+                        scope.launch {
+                            if (animate) pager.animateScrollToPage(pager.currentPage + 1)
+                            else pager.scrollToPage(pager.currentPage + 1)
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -152,14 +157,15 @@ private fun OnboardingPageContent(
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp),
+            .verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             Modifier
-                .size(96.dp)
-                .background(SurfaceElevated, RoundedCornerShape(24.dp)),
+                .size(108.dp)
+                .border(1.dp, Success.copy(.55f), CircleShape)
+                .background(Brush.radialGradient(listOf(Success.copy(.26f), Background)), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(page.icon, null, tint = Accent, modifier = Modifier.size(48.dp))

@@ -86,6 +86,10 @@ object IdentifierExtractor {
             )
         }
 
+        // An unknown barcode must not be silently reassigned from surrounding OCR.
+        if (normalizedBarcodes.isNotEmpty()) {
+            return ExtractedLabelFields(allCandidates, batch, normalizedExpiry, null, normalizedBarcodes.size > 1)
+        }
         // Fallback SKU match from OCR text
         val skuMatches = manifest.items.filter { item ->
             ocrIds.any { it.equals(item.sku.trim(), ignoreCase = true) }

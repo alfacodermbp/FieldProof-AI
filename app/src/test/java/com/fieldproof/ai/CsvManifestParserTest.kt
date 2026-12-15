@@ -7,6 +7,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CsvManifestParserTest {
+    @Test
+    fun rejectsEquivalentIdentifiersAndUnrepresentableCounts() {
+        val header = "sku,product_name,barcode,expected_quantity\n"
+        for (rows in listOf("X,A,036000291452,1\nY,B,0036000291452,1", "X,A,0123,1000000")) {
+            assertTrue(CsvManifestParser.parse("demo", header + rows) is CsvParseResult.Failure)
+        }
+    }
 
     @Test
     fun `parses valid CSV with batch and expiry`() {

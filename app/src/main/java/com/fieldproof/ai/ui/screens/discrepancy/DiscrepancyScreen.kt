@@ -157,8 +157,10 @@ private fun DiscrepancyCard(
         DiscrepancySeverity.WARNING -> Warning
         DiscrepancySeverity.INFO -> DiscrepancyInfo
     }
-    Surface(shape = RoundedCornerShape(16.dp), color = SurfaceElevated) {
+    Surface(shape = RoundedCornerShape(12.dp), color = Surface) {
         Column(Modifier.padding(16.dp)) {
+            HorizontalDivider(thickness = 2.dp, color = severityColor)
+            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(typeIcon, null, tint = severityColor, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
@@ -177,6 +179,17 @@ private fun DiscrepancyCard(
             Spacer(Modifier.height(4.dp))
             Text(d.details, style = MaterialTheme.typography.bodyMedium, color = OnBackground)
             if (d.evidenceUris.isNotEmpty()) {
+                var showEvidence by remember(d.id) { mutableStateOf(false) }
+                TextButton(onClick = { showEvidence = !showEvidence }) {
+                    Text(if (showEvidence) "Hide evidence" else "View evidence (${d.evidenceUris.size})", color = Accent)
+                }
+                if (showEvidence) {
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(d.evidenceUris.size) { index ->
+                            EvidenceThumbnail(d.evidenceUris[index], index)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Evidence refs (${d.evidenceUris.size}): ${d.evidenceUris.joinToString(", ") { it.substringAfterLast('/') }}",
@@ -189,7 +202,7 @@ private fun DiscrepancyCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Lightbulb, null, tint = Accent, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(d.recommendedAction, style = MaterialTheme.typography.bodyMedium, color = OnSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(d.recommendedAction, style = MaterialTheme.typography.bodyMedium, color = OnSurface)
                 }
             }
             if (d.requiresHumanConfirmation) {
@@ -208,7 +221,7 @@ private fun DiscrepancyCard(
                         ) {
                             Text("Dismiss", color = OnSurface)
                         }
-                        AccentButton(
+                        FieldProofActionButton(
                             text = "Confirm",
                             onClick = onConfirm,
                             modifier = Modifier.weight(1f)

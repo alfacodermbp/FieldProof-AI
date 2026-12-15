@@ -45,10 +45,16 @@ class HomeViewModel(
         }
     }
 
+    private var creating = false
+    val creationError = MutableStateFlow<String?>(null)
+
     fun startNewInspection(onCreated: (String) -> Unit) {
+        if (creating) return
+        creating = true
+        creationError.value = null
         viewModelScope.launch {
             val now = Instant.now()
-            val id = "insp-${UUID.randomUUID().toString().take(8)}"
+            val id = "insp-${UUID.randomUUID()}"
             val inspection = Inspection(
                 id = id,
                 name = "Inspection ${java.time.ZoneId.systemDefault().let { java.time.format.DateTimeFormatter.ofPattern("MMM dd HH:mm").withZone(it).format(now) }}",
@@ -60,7 +66,16 @@ class HomeViewModel(
                 updatedAt = now,
                 completedAt = null
             )
-            inspectionRepository.saveInspection(inspection)
+            try {
+                inspectionRepository.saveInspection(inspection)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                creationError.value = "Could not save the inspection. Check available storage and retry."
+                return@launch
+            } finally {
+                creating = false
+            }
             onCreated(id)
         }
     }

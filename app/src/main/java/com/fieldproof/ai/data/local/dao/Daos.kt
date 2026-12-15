@@ -85,11 +85,11 @@ interface InspectionDao {
     @Query("SELECT * FROM inspections WHERE status = 'IN_PROGRESS' ORDER BY updated_at_epoch_ms DESC LIMIT 1")
     fun observeActive(): Flow<InspectionEntity?>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: InspectionEntity)
 
     @Update
-    suspend fun update(entity: InspectionEntity)
+    suspend fun update(entity: InspectionEntity): Int
 
     @Query("DELETE FROM inspections WHERE id = :id")
     suspend fun deleteById(id: String)

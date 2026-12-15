@@ -165,7 +165,7 @@ class RoomSopRepository(
         existing?.uri?.let { uriStr ->
             runCatching {
                 val f = File(URI_parse(uriStr))
-                if (f.exists() && f.canonicalPath.startsWith(storage.sopsRoot.canonicalPath)) {
+                if (f.exists() && f.canonicalPath.startsWith(storage.sopsRoot.canonicalPath + File.separator)) {
                     f.delete()
                 }
             }

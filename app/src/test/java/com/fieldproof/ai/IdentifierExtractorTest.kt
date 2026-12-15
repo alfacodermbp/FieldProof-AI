@@ -9,6 +9,12 @@ import org.junit.Test
 import java.time.Instant
 
 class IdentifierExtractorTest {
+    @Test
+    fun unknownBarcodeCannotBeOverriddenByNearbySkuText() {
+        val result = IdentifierExtractor.extractAndMatch(listOf("5901234123457"), "SKU-001", manifest)
+        assertNull(result.matchedItem)
+        assertEquals("SKU-001", IdentifierExtractor.extractAndMatch(listOf("SKU-001"), null, manifest).matchedItem?.sku)
+    }
 
     private val manifest = Manifest(
         id = "m-ext",

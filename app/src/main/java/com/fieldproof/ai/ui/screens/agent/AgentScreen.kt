@@ -64,8 +64,12 @@ class AgentViewModel(
         }
     }
 
+    private var decisionJob: kotlinx.coroutines.Job? = null
+    private var recording = false
+
     fun refreshDecision(notice: String? = null) {
-        viewModelScope.launch {
+        if (decisionJob?.isActive == true || recording) return
+        decisionJob = viewModelScope.launch {
             _state.value = AgentUiState.Loading
             runCatching {
                 val inspection = inspectionRepository.getInspection(inspectionId)
@@ -100,14 +104,23 @@ class AgentViewModel(
 
     fun recordOutcome(outcome: String, onNavigateToCamera: (() -> Unit)? = null) {
         val active = _state.value as? AgentUiState.Active ?: return
+        if (recording) return
+        recording = true
         viewModelScope.launch {
-            aiEngineRepository.recordAgentOutcome(active.action.id, outcome)
-            if (outcome == "CONFIRMED") {
-                val discs = discrepancyRepository.getDiscrepancies(inspectionId).first()
-                discs.filter { it.itemSku == active.action.targetSku && !it.humanConfirmed }
-                    .forEach { d ->
-                        discrepancyRepository.confirmDiscrepancy(d.id, ConfirmationStatus.CONFIRMED)
+            try {
+                aiEngineRepository.recordAgentOutcome(active.action.id, outcome)
+                if (outcome == "CONFIRMED") {
+                    active.action.discrepancyId?.let { id ->
+                        discrepancyRepository.confirmDiscrepancy(id, ConfirmationStatus.CONFIRMED)
                     }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _state.value = AgentUiState.Error("Could not record the decision. Reload and retry.")
+                return@launch
+            } finally {
+                recording = false
             }
             if (outcome == "RESCANNED" && onNavigateToCamera != null) {
                 onNavigateToCamera()
@@ -290,7 +303,7 @@ private fun AgentActiveContent(
 
             Spacer(Modifier.height(12.dp))
             Text(
-                "Grounded Score: ${(action.confidence * 100).toInt()}%",
+                "Decision mode: ${action.executionMode.name}",
                 style = MaterialTheme.typography.labelSmall,
                 color = OnSurface
             )
@@ -337,7 +350,7 @@ private fun AgentActiveContent(
                     border = BorderStroke(1.dp, BorderSubtle),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = OnSurface)
                 ) { Text("Rescan") }
-                AccentButton("Confirm", onClick = onConfirm, modifier = Modifier.weight(1f))
+                FieldProofActionButton("Confirm", onClick = onConfirm, modifier = Modifier.weight(1f))
             }
         }
     }

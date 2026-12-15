@@ -1,6 +1,8 @@
 package com.fieldproof.ai.ui.screens.history
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -58,6 +60,7 @@ fun HistoryScreen(
     container: AppContainer,
     onOpenInspection: (String) -> Unit,
     onResumeInspection: (String) -> Unit,
+    onOpenManifest: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val vm: HistoryViewModel = viewModel(factory = object : ViewModelProvider.Factory {
@@ -110,7 +113,13 @@ fun HistoryScreen(
                     items(state.inspections, key = { it.id }) { inspection ->
                         HistoryRow(
                             inspection = inspection,
-                            onOpen = { if (inspection.status == InspectionStatus.IN_PROGRESS) onResumeInspection(inspection.id) else onOpenInspection(inspection.id) },
+                            onOpen = {
+                                when {
+                                    inspection.status != InspectionStatus.IN_PROGRESS -> onOpenInspection(inspection.id)
+                                    inspection.manifestId == null -> onOpenManifest(inspection.id)
+                                    else -> onResumeInspection(inspection.id)
+                                }
+                            },
                             onDelete = { vm.promptDelete(inspection) }
                         )
                         HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(horizontal = 16.dp))
@@ -123,7 +132,7 @@ fun HistoryScreen(
 
 @Composable
 private fun HistoryRow(inspection: Inspection, onOpen: () -> Unit, onDelete: () -> Unit) {
-    val fmt = DateTimeFormatter.ofPattern("dd MMM yyyy").withZone(ZoneId.systemDefault())
+    val fmt = DateTimeFormatter.ofPattern("dd MMM yyyy  HH:mm").withZone(ZoneId.systemDefault())
     val statusColor = when (inspection.status) {
         InspectionStatus.IN_PROGRESS -> Warning
         InspectionStatus.COMPLETE    -> Accent
@@ -133,13 +142,17 @@ private fun HistoryRow(inspection: Inspection, onOpen: () -> Unit, onDelete: () 
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
-            Text(inspection.name, style = MaterialTheme.typography.bodyMedium, color = OnBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(
+            Modifier.weight(1f).clickable(onClick = onOpen)
+                .drawBehind {
+                    val x = 6.dp.toPx()
+                    drawLine(BorderSubtle, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                    drawCircle(statusColor, 4.dp.toPx(), Offset(x, 14.dp.toPx()))
+                }.padding(start = 24.dp)
+        ) {
             Text(fmt.format(inspection.updatedAt), style = MaterialTheme.typography.labelSmall, color = OnSurface)
-        }
-        Spacer(Modifier.width(8.dp))
-        Surface(shape = RoundedCornerShape(50.dp), color = statusColor.copy(alpha = 0.15f)) {
-            Text(inspection.status.name.replace('_', ' '), style = MaterialTheme.typography.labelSmall, color = statusColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            Text(inspection.name, style = MaterialTheme.typography.titleMedium, color = OnBackground)
+            Text(inspection.status.name.replace('_', ' '), style = MaterialTheme.typography.labelSmall, color = statusColor)
         }
         IconButton(onClick = onDelete) {
             Icon(Icons.Outlined.DeleteOutline, "Delete", tint = OnSurface, modifier = Modifier.size(20.dp))

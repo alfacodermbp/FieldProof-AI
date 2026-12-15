@@ -266,10 +266,10 @@ private fun SopSectionCard(section: SopSection) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Bookmark, null, tint = Accent, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(section.sectionTitle, style = MaterialTheme.typography.labelSmall, color = Accent)
+                Text(section.sectionTitle, style = MaterialTheme.typography.titleMedium, color = Accent)
             }
             Spacer(Modifier.height(6.dp))
-            Text(section.body, style = MaterialTheme.typography.bodyMedium, color = OnBackground, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Text(section.body, style = MaterialTheme.typography.bodyMedium, color = OnBackground)
             Spacer(Modifier.height(4.dp))
             Text(
                 "Source: ${section.documentId}${section.pageNumber?.let { " · p.$it" }.orEmpty()}",

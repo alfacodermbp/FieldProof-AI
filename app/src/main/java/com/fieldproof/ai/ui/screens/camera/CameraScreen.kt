@@ -43,6 +43,7 @@ import com.fieldproof.ai.ui.theme.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import java.time.Instant
 
 // ─── ViewModel ────────────────────────────────────────────────────────────────
@@ -208,12 +209,20 @@ class CameraViewModel(
         _errorNotice.value = null
     }
 
+    private var attaching = false
+    private var saving = false
+    private var lastSavedId: String? = null
+    private var recommendationJob: kotlinx.coroutines.Job? = null
+
     fun attachSampleManifest() {
+        if (attaching || saving || _isFinalizing.value) return
+        attaching = true
         viewModelScope.launch {
             runCatching {
-                val sample = inventoryRepository.loadSampleManifest()
                 val insp = inspectionRepository.getInspection(inspectionId)
                     ?: error("Active inspection not found.")
+                check(insp.manifestId == null) { "A manifest is already attached." }
+                val sample = inventoryRepository.loadSampleManifest()
                 inspectionRepository.updateInspection(insp.copy(manifestId = sample.id))
                 val observations = scanRepository.getObservations(inspectionId).first()
                 runVerificationAndPersist(sample, observations)
@@ -223,6 +232,7 @@ class CameraViewModel(
             }.onFailure { err ->
                 _errorNotice.value = err.message ?: "Failed to attach demo manifest."
             }
+            attaching = false
         }
     }
 
@@ -243,7 +253,7 @@ class CameraViewModel(
                     saveEvidence = false
                 )
                 val bc = obs.barcode?.trim()
-                if (!bc.isNullOrBlank()) {
+                if (!bc.isNullOrBlank() && !_isCapturing.value && _pendingConfirmationObs.value == null) {
                     val suppressed = suppressedBarcodeUntil
                     val now = System.currentTimeMillis()
                     if (suppressed != null && now < suppressed.second && IdentifierExtractor.barcodesMatch(suppressed.first, bc)) {
@@ -253,6 +263,10 @@ class CameraViewModel(
                     _currentScanBanner.value = obs
                     _errorNotice.value = null
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _errorNotice.value = "Preview analysis unavailable. Try capturing a still."
             } finally {
                 bitmap.recycle()
                 _isLiveAnalyzing.value = false
@@ -261,7 +275,7 @@ class CameraViewModel(
     }
 
     fun captureAndVerifyStill(sessionManager: CameraSessionManager) {
-        if (_isCapturing.value || _pendingConfirmationObs.value != null) return
+        if (saving || attaching || _isFinalizing.value || _isCapturing.value || _pendingConfirmationObs.value != null) return
         viewModelScope.launch {
             _isCapturing.value = true
             _errorNotice.value = null
@@ -321,6 +335,7 @@ class CameraViewModel(
     }
 
     fun resetForNextScan() {
+        if (saving) return
         _pendingConfirmationObs.value = null
         _currentScanBanner.value = null
         _errorNotice.value = null
@@ -335,12 +350,15 @@ class CameraViewModel(
         observedQty: Int,
         suspectedDamage: Boolean
     ) {
+        if (saving || attaching || _isFinalizing.value || observation.id == lastSavedId) return
+        saving = true
         viewModelScope.launch {
             _errorNotice.value = null
             runCatching {
+                require(observedQty in 0..999_999 && observation.inspectionId == inspectionId) { "Invalid count or inspection." }
                 val manifest = manifestFlow.first()
                 val effectiveSku = when {
-                    !selectedSku.isNullOrBlank() -> selectedSku.trim().uppercase()
+                    !isUnexpectedItem && !selectedSku.isNullOrBlank() -> selectedSku.trim().uppercase()
                     !observation.barcode.isNullOrBlank() -> "UNEXPECTED-${observation.barcode.trim()}"
                     else -> "UNEXPECTED-${observation.id.takeLast(6).uppercase()}"
                 }
@@ -351,54 +369,56 @@ class CameraViewModel(
                     requiresManualConfirmation = false,
                     suspectedDamage = suspectedDamage
                 )
-                scanRepository.saveObservation(updatedObs)
-
                 val matchedManifestItem = manifest?.items?.firstOrNull {
-                    it.sku.equals(effectiveSku, ignoreCase = true)
+                    !isUnexpectedItem && it.sku.equals(effectiveSku, ignoreCase = true)
                 }
-                if (manifest != null && !isUnexpectedItem && matchedManifestItem != null) {
-                    inventoryRepository.updateItemObservation(
-                        manifestId = manifest.id,
-                        sku = matchedManifestItem.sku,
-                        observedQty = observedQty,
-                        imageUri = observation.imageUri,
-                        suspectedDamage = suspectedDamage,
-                        humanConfirmed = true
+                check(isUnexpectedItem || matchedManifestItem != null) { "Select a manifest SKU or Unexpected Item." }
+                val refreshedManifest = manifest?.copy(items = manifest.items.map { item ->
+                    if (item != matchedManifestItem) item else item.copy(
+                        observedQty = observedQty, imageUri = observation.imageUri ?: item.imageUri,
+                        suspectedDamage = suspectedDamage, humanConfirmed = true
                     )
+                })
+                val refreshedObs = listOf(updatedObs) + scanRepository.getObservations(inspectionId)
+                    .first().filterNot { it.id == observation.id }
+                val existing = discrepancyRepository.getDiscrepancies(inspectionId).first()
+                val result = verificationEngine.verify(inspectionId, refreshedManifest, refreshedObs, existing)
+                inspectionRepository.commitChanges {
+                    scanRepository.saveObservation(updatedObs)
+                    if (manifest != null && matchedManifestItem != null) {
+                        inventoryRepository.updateItemObservation(
+                            manifest.id, matchedManifestItem.sku, observedQty, observation.imageUri, suspectedDamage, true
+                        )
+                    }
+                    discrepancyRepository.replaceDiscrepancies(inspectionId, result.discrepancies)
                 }
 
-                // Clear scan state & close dialog immediately so next scan is never blocked
-                observation.barcode?.let { bc ->
-                    suppressedBarcodeUntil = bc to (System.currentTimeMillis() + 4_000L)
-                }
+                lastSavedId = observation.id
+                observation.barcode?.let { suppressedBarcodeUntil = it to (System.currentTimeMillis() + 4_000L) }
                 _pendingConfirmationObs.value = null
                 _currentScanBanner.value = null
-
-                val refreshedManifest = manifest?.let { inventoryRepository.getManifest(it.id).first() }
-                val refreshedObs = scanRepository.getObservations(inspectionId).first()
-                runVerificationAndPersist(refreshedManifest, refreshedObs)
-
                 val verifiedNow = refreshedManifest?.items?.count { it.humanConfirmed || it.observedQty != null } ?: 0
                 val totalNow = refreshedManifest?.items?.size ?: 0
                 _feedbackMessage.value = if (isUnexpectedItem || matchedManifestItem == null) {
                     "Logged unexpected item $effectiveSku (qty $observedQty). Scanning next item…"
                 } else {
-                    "Saved ${matchedManifestItem.sku} (qty $observedQty · $verifiedNow/$totalNow verified). Scanning next…"
+                    "Saved ${matchedManifestItem.sku} (qty $observedQty · $verifiedNow/$totalNow counted). Scanning next…"
                 }
 
                 // Event-driven lightweight recommendation (skipped automatically under severe thermal load)
                 refreshRecommendationAsync(refreshedManifest, refreshedObs)
             }.onFailure { err ->
-                _pendingConfirmationObs.value = null
+                if (err is kotlinx.coroutines.CancellationException) throw err
                 _errorNotice.value = err.message ?: "Failed to save inspection confirmation."
             }
+            saving = false
         }
     }
 
     fun finalizeInspectionAndNavigate(onReadyForReport: () -> Unit) {
-        if (_isFinalizing.value) return
+        if (saving || attaching || _isCapturing.value || _pendingConfirmationObs.value != null || _isFinalizing.value) return
+        _isFinalizing.value = true
         viewModelScope.launch {
-            _isFinalizing.value = true
             _errorNotice.value = null
             runCatching {
                 val inspection = inspectionRepository.getInspection(inspectionId)
@@ -414,18 +434,15 @@ class CameraViewModel(
                     existingDiscrepancies = existingDiscs,
                     options = VerificationOptions(treatUnscannedAsMissing = true)
                 )
-                discrepancyRepository.replaceDiscrepancies(inspectionId, finalVerification.discrepancies)
 
-                val hasBlockingIssues = finalVerification.discrepancies.any {
+                val hasBlockingIssues = manifest?.items.isNullOrEmpty() || finalVerification.discrepancies.any {
                     it.severity == DiscrepancySeverity.CRITICAL || it.severity == DiscrepancySeverity.WARNING
                 }
                 val newStatus = if (hasBlockingIssues) InspectionStatus.FLAGGED else InspectionStatus.COMPLETE
-                inspectionRepository.updateInspection(
-                    inspection.copy(
-                        status = newStatus,
-                        completedAt = Instant.now()
-                    )
-                )
+                inspectionRepository.commitChanges {
+                    discrepancyRepository.replaceDiscrepancies(inspectionId, finalVerification.discrepancies)
+                    inspectionRepository.updateInspection(inspection.copy(status = newStatus, completedAt = Instant.now()))
+                }
             }.onSuccess {
                 _isFinalizing.value = false
                 onReadyForReport()
@@ -443,7 +460,9 @@ class CameraViewModel(
     }
 
     private fun refreshRecommendationAsync(manifest: Manifest?, observations: List<ScanObservation>) {
-        viewModelScope.launch {
+        recommendationJob?.cancel()
+        _nextRecommendation.value = null
+        recommendationJob = viewModelScope.launch {
             runCatching {
                 val discs = discrepancyRepository.getDiscrepancies(inspectionId).first()
                 val action = aiEngineRepository.getNextAction(
@@ -454,7 +473,12 @@ class CameraViewModel(
                         discrepancies = discs
                     )
                 )
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 _nextRecommendation.value = action
+            }.onFailure {
+                if (it !is kotlinx.coroutines.CancellationException) {
+                    _errorNotice.value = "Recommendation unavailable. Review the inspection findings."
+                }
             }
         }
     }
@@ -507,10 +531,7 @@ fun CameraScreen(
     val pendingConfirm by vm.pendingConfirmationObs.collectAsStateWithLifecycle()
     var showFinishDialog by remember { mutableStateOf(false) }
 
-    val appSettings by container.settingsRepository.settings.collectAsStateWithLifecycle(
-        initialValue = AppSettings()
-    )
-    val reducedMotion = appSettings.reducedMotion
+    val motion = LocalMotionEnabled.current
 
     val cameraSession = remember(container) { container.createCameraSessionManager() }
     val previewView: PreviewView = remember(context) {
@@ -617,7 +638,7 @@ fun CameraScreen(
             if (activeState != null && activeState.currentManifest == null) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Warning.copy(alpha = 0.18f),
+                    color = Surface,
                     border = BorderStroke(1.dp, Warning),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -645,127 +666,134 @@ fun CameraScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 60.dp, vertical = 160.dp)
+                    .padding(horizontal = 44.dp).padding(top = 128.dp, bottom = 244.dp)
             ) {
-                ScanBracket(active = activeState != null && !reducedMotion, modifier = Modifier.fillMaxSize())
+                ScanBracket(active = activeState != null && !activeState.thermalPaused && motion, modifier = Modifier.fillMaxSize())
             }
 
-            // Transient feedback / next-action / scan result stack
             Column(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 175.dp, start = 20.dp, end = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .statusBarsPadding().padding(top = 80.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (activeState?.errorNotice != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Critical.copy(alpha = 0.22f),
-                        border = BorderStroke(1.dp, Critical)
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                activeState.errorNotice,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OnBackground,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = vm::openConfirmationForCurrent) {
-                                Text("Manual", color = Accent)
-                            }
-                            TextButton(onClick = vm::resetForNextScan) {
-                                Text("Rescan", color = Warning)
-                            }
-                        }
-                    }
-                } else if (activeState?.feedbackMessage != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = SurfaceElevated.copy(alpha = 0.95f),
-                        border = BorderStroke(1.dp, Accent)
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                activeState.feedbackMessage,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Accent,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = vm::dismissFeedback, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Outlined.Close, "Dismiss", tint = OnSurface, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-
-                val obs = activeState?.currentScanBanner
-                AnimatedVisibility(
-                    visible = obs != null,
-                    enter = fadeIn() + slideInVertically { it / 4 },
-                    exit = fadeOut()
+                // Transient feedback / next-action / scan result stack
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (obs != null) {
-                        val matchedItem = activeState.manifestItems.firstOrNull { item ->
-                            obs.confirmedSku?.equals(item.sku, ignoreCase = true) == true ||
-                                IdentifierExtractor.barcodesMatch(obs.barcode, item.barcode)
-                        }
-                        ScanResultBanner(
-                            observation = obs,
-                            matchedItem = matchedItem,
-                            onConfirmCount = vm::openConfirmationForCurrent,
-                            onRescan = vm::resetForNextScan
-                        )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = activeState?.nextRecommendation != null,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    activeState?.nextRecommendation?.let { rec ->
+                    if (activeState?.errorNotice != null) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Surface.copy(alpha = 0.92f),
-                            modifier = Modifier.clickable(onClick = onOpenAgent)
+                            color = Surface,
+                            border = BorderStroke(1.dp, Critical)
                         ) {
                             Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Outlined.Psychology, null, tint = Accent, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    "Next (${rec.executionMode.name}): ${rec.headline}",
+                                    activeState.errorNotice,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = OnBackground,
-                                    maxLines = 1
+                                    modifier = Modifier.weight(1f)
                                 )
+                                TextButton(onClick = vm::openConfirmationForCurrent) {
+                                    Text("Manual", color = Accent)
+                                }
+                                TextButton(onClick = vm::resetForNextScan) {
+                                    Text("Rescan", color = Warning)
+                                }
+                            }
+                        }
+                    } else if (activeState?.feedbackMessage != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SurfaceElevated.copy(alpha = 0.95f),
+                            border = BorderStroke(1.dp, Accent)
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    activeState.feedbackMessage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Accent,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = vm::dismissFeedback, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Outlined.Close, "Dismiss", tint = OnSurface, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    val obs = activeState?.currentScanBanner
+                    AnimatedVisibility(
+                        visible = obs != null,
+                        enter = fadeIn() + slideInVertically { it / 4 },
+                        exit = fadeOut()
+                    ) {
+                        if (obs != null) {
+                            val matchedItem = activeState.manifestItems.firstOrNull { item ->
+                                obs.confirmedSku?.equals(item.sku, ignoreCase = true) == true ||
+                                    IdentifierExtractor.barcodesMatch(obs.barcode, item.barcode)
+                            }
+                            ScanResultBanner(
+                                observation = obs,
+                                matchedItem = matchedItem,
+                                onConfirmCount = vm::openConfirmationForCurrent,
+                                onRescan = vm::resetForNextScan
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = activeState?.nextRecommendation != null,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        activeState?.nextRecommendation?.let { rec ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Surface.copy(alpha = 0.92f),
+                                modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onOpenAgent)
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Outlined.Psychology, null, tint = Accent, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "Next (${rec.executionMode.name}): ${rec.headline}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OnBackground,
+                                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            CameraBottomControls(
-                onCapture = {
-                    scope.launch { vm.captureAndVerifyStill(cameraSession) }
-                },
-                onOpenAgent = onOpenAgent,
-                onOpenDiscrepancy = onOpenDiscrepancy,
-                onFinish = { showFinishDialog = true },
-                engineStatus = activeState?.engineStatus ?: EngineStatus.Unavailable,
-                thermalPaused = activeState?.thermalPaused == true,
-                isCapturing = activeState?.isCapturing ?: false,
-                isFinalizing = activeState?.isFinalizing ?: false
-            )
+                CameraBottomControls(
+                    onCapture = {
+                        scope.launch { vm.captureAndVerifyStill(cameraSession) }
+                    },
+                    onOpenAgent = onOpenAgent,
+                    onOpenDiscrepancy = onOpenDiscrepancy,
+                    onFinish = { showFinishDialog = true },
+                    engineStatus = activeState?.engineStatus ?: EngineStatus.Unavailable,
+                    thermalPaused = activeState?.thermalPaused == true,
+                    isCapturing = activeState?.isCapturing ?: false,
+                    isFinalizing = activeState?.isFinalizing ?: false
+                )
+            }
         }
     }
 
@@ -797,9 +825,9 @@ fun CameraScreen(
                         active?.currentManifest == null ->
                             "No manifest is attached. Finalizing now will save any scanned unexpected items and generate an audit report."
                         unverified > 0 ->
-                            "$verified of $total SKUs verified. $unverified unverified manifest SKU(s) will be flagged as missing in the final report."
+                            "$verified of $total SKUs counted. $unverified still need counts. Unscanned stock will be flagged as missing in the final report."
                         else ->
-                            "All $total manifest SKUs verified. Finalize session and generate the offline audit report?"
+                            "All $total SKUs counted. Review any discrepancies in the report. Finalize session and generate the offline audit report?"
                     },
                     color = OnSurface
                 )
@@ -830,8 +858,9 @@ private fun CameraTopOverlay(
     Row(
         Modifier
             .fillMaxWidth()
+            .background(Background.copy(.78f))
             .statusBarsPadding()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -924,7 +953,7 @@ private fun ScanResultBanner(
 }
 
 @Composable
-private fun BoxScope.CameraBottomControls(
+private fun CameraBottomControls(
     onCapture: () -> Unit,
     onOpenAgent: () -> Unit,
     onOpenDiscrepancy: () -> Unit,
@@ -936,9 +965,10 @@ private fun BoxScope.CameraBottomControls(
 ) {
     Column(
         Modifier
-            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .background(Background.copy(alpha = .95f), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
             .navigationBarsPadding()
-            .padding(bottom = 24.dp),
+            .padding(vertical = 10.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val statusLabel = when {
@@ -990,13 +1020,11 @@ private fun BoxScope.CameraBottomControls(
         }
 
         Spacer(Modifier.height(10.dp))
-        TextButton(
+        SecondaryButton(
+            text = if (isFinalizing) "Finalizing inspection..." else "Finish inspection",
             onClick = onFinish,
-            enabled = !isFinalizing,
-            colors = ButtonDefaults.textButtonColors(contentColor = OnSurface)
-        ) {
-            Text(if (isFinalizing) "Finalizing inspection…" else "Finish inspection")
-        }
+            enabled = !isFinalizing
+        )
     }
 }
 
@@ -1095,7 +1123,7 @@ private fun ConfirmObservationDialog(
                     }
                 }
 
-                if (!isUnexpected || selectedSku.isNotBlank()) {
+                if (hasManifest) {
                     OutlinedTextField(
                         value = selectedSku,
                         onValueChange = {
@@ -1116,7 +1144,7 @@ private fun ConfirmObservationDialog(
 
                 OutlinedTextField(
                     value = qtyText,
-                    onValueChange = { s -> qtyText = s.filter { it.isDigit() }.take(6) },
+                    onValueChange = { s -> if (s.length <= 6 && s.all(Char::isDigit)) qtyText = s },
                     label = {
                         val expLabel = activeItem?.expectedQty?.toString()
                             ?: if (isUnexpected || !hasManifest) "Not on manifest" else "—"
@@ -1155,16 +1183,15 @@ private fun ConfirmObservationDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            FieldProofActionButton(
+                text = "Confirm & Verify",
                 onClick = {
                     if (parsedQty != null) {
                         onConfirm(selectedSku.ifBlank { null }, isUnexpected || activeItem == null, parsedQty, damaged)
                     }
                 },
                 enabled = parsedQty != null
-            ) {
-                Text("Confirm & Verify", color = Accent)
-            }
+            )
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {

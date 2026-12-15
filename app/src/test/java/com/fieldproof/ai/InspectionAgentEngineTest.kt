@@ -1,5 +1,7 @@
 package com.fieldproof.ai
 
+import com.fieldproof.ai.data.local.SampleDatasetProvider
+import com.fieldproof.ai.data.rag.SopChunker
 import com.fieldproof.ai.domain.agent.InspectionAgentEngine
 import com.fieldproof.ai.domain.agent.LlmReasoningProvider
 import com.fieldproof.ai.domain.agent.SopLookupProvider
@@ -10,6 +12,20 @@ import org.junit.Test
 import java.time.Instant
 
 class InspectionAgentEngineTest {
+
+    @Test
+    fun mismatchRetrievesCountProcedureEvenIfInferenceThrows() = runTest {
+        val chunks = SopChunker.chunkDocument("demo", SampleDatasetProvider.SAMPLE_SOP_BODY)
+        val lookup = SopLookupProvider { query, _ ->
+            val tokens = SopChunker.tokenizeQuery(query).take(8)
+            chunks.sortedByDescending { SopChunker.lexicalScore(it.sectionTitle, it.body, tokens) }
+                .map { SopReference("demo", "Warehouse", it.sectionTitle, it.body) }
+        }
+        val result = engine.decideNextStep(context, lookup, LlmReasoningProvider { _, _ -> error("offline") }, true)
+        assertTrue(result.action.sopReference!!.sectionTitle.contains("Section 2"))
+        assertEquals(AiExecutionMode.RULES_ONLY, result.action.executionMode)
+        assertEquals(result.verificationDiscrepancies.single().id, result.action.discrepancyId)
+    }
 
     private val engine = InspectionAgentEngine()
 

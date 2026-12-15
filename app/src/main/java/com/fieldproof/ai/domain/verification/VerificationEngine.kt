@@ -60,7 +60,10 @@ class VerificationEngine {
             requiresHumanConfirmation: Boolean = true
         ): Discrepancy {
             val id = buildDeterministicId(inspectionId, type, itemSku, suffix)
-            val previous = existingById[id]
+            val previous = existingById[id]?.takeIf {
+                it.expectedValue == expectedValue && it.observedValue == observedValue &&
+                    it.evidenceUris == evidenceUris.distinct()
+            }
             return Discrepancy(
                 id = id,
                 inspectionId = inspectionId,
@@ -122,10 +125,10 @@ class VerificationEngine {
         val unmatchedWithIdentifier = mutableListOf<ScanObservation>()
         val ambiguousUnmatched = mutableListOf<ScanObservation>()
 
-        for (obs in observations) {
+        for (obs in observations.sortedBy { it.timestamp }) {
             val matchedItem = obs.confirmedSku?.trim()?.uppercase()?.let { itemsBySku[it] }
-                ?: obs.barcode?.trim()?.let { bc ->
-                    itemsByBarcode[bc] ?: if (bc.all { it.isDigit() } && bc.length == 12) {
+                ?: obs.barcode?.takeIf { obs.confirmedSku.isNullOrBlank() }?.trim()?.let { bc ->
+                    itemsByBarcode[bc] ?: itemsBySku[bc.uppercase()] ?: if (bc.all { it.isDigit() } && bc.length == 12) {
                         itemsByBarcode["0$bc"]
                     } else if (bc.all { it.isDigit() } && bc.length == 13 && bc.startsWith('0')) {
                         itemsByBarcode[bc.substring(1)]
@@ -258,7 +261,7 @@ class VerificationEngine {
                             severity = severity,
                             itemSku = item.sku,
                             suffix = "qty",
-                            details = "${item.name} (${item.sku}) quantity mismatch: expected ${item.expectedQty}, observed $effectiveObservedQty.",
+                            details = "${item.name} (${item.sku}) quantity mismatch (${if (effectiveObservedQty < item.expectedQty) "short" else "excess"} by $delta): expected ${item.expectedQty}, observed $effectiveObservedQty.",
                             evidenceUris = evidenceUris,
                             recommendedAction = "Perform a second independent bin count and capture photographic proof of remaining stock.",
                             expectedValue = item.expectedQty.toString(),
@@ -484,7 +487,7 @@ class VerificationEngine {
         itemSku: String?,
         suffix: String
     ): String {
-        val safeSku = (itemSku ?: "session").replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val safeSku = java.net.URLEncoder.encode(itemSku ?: "session", "UTF-8")
         return "disc-$inspectionId-${type.name}-$safeSku-$suffix"
     }
 }

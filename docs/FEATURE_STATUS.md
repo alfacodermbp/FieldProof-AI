@@ -1,6 +1,6 @@
 # FieldProof AI — Feature Status
 
-Last updated: 2026-12-14
+Historical baseline from 14 December 2026. See [current test results and limitations](TESTING.md) for the latest run.
 
 > **Honest Verification Legend**
 > - **Implemented & Tested**: Code complete and verified via passing JVM unit tests (`testDebugUnitTest`), Android Lint (`lintDebug`), debug/release APK builds (`assembleDebug` / `assembleRelease`), and/or Android instrumentation checks.

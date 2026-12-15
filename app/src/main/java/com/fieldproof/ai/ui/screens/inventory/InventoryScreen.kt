@@ -106,63 +106,52 @@ class InventoryViewModel(
         _statusMessage.value = null
     }
 
-    fun importCsvUri(uri: Uri) {
+    private fun saveChange(block: suspend () -> Unit) {
+        if (_isLoading.value) return
+        _isLoading.value = true
+        _errorMessage.value = null
+        _statusMessage.value = null
         viewModelScope.launch {
-            _isLoading.value = true
-            _errorMessage.value = null
-            _statusMessage.value = null
-            inventoryRepository.importCsv(uri).fold(
-                onSuccess = { manifest ->
-                    attachManifestToInspection(manifest.id)
-                    _statusMessage.value = "Imported ${manifest.items.size} SKU(s) from ${manifest.name}"
-                },
-                onFailure = { err ->
-                    _errorMessage.value = err.message ?: "CSV manifest import failed."
-                }
-            )
-            _isLoading.value = false
+            try {
+                block()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _errorMessage.value = error.message ?: "Could not save inventory. Please retry."
+            } finally {
+                _isLoading.value = false
+            }
         }
     }
 
-    fun loadSampleDemoManifest() {
-        viewModelScope.launch {
-            _isLoading.value = true
-            _errorMessage.value = null
-            runCatching { inventoryRepository.loadSampleManifest() }.fold(
-                onSuccess = { sample ->
-                    attachManifestToInspection(sample.id)
-                    _statusMessage.value = "Loaded synthetic demo manifest (${sample.items.size} sample SKUs)."
-                },
-                onFailure = { err ->
-                    _errorMessage.value = err.message ?: "Failed to load sample manifest."
-                }
-            )
-            _isLoading.value = false
-        }
+    fun importCsvUri(uri: Uri) = saveChange {
+        check(_manifestId.value == null) { "Start a new inspection to use another manifest." }
+        val manifest = inventoryRepository.importCsv(uri).getOrThrow()
+        attachManifestToInspection(manifest.id)
+        _statusMessage.value = "Imported ${manifest.items.size} SKU(s) from ${manifest.name}"
     }
 
-    fun confirmItemCount(sku: String, observedQty: Int, suspectedDamage: Boolean) {
-        val manifestId = _state.value.manifest?.id ?: return
-        viewModelScope.launch {
-            inventoryRepository.updateItemObservation(
-                manifestId = manifestId,
-                sku = sku,
-                observedQty = observedQty,
-                imageUri = null,
-                suspectedDamage = suspectedDamage,
-                humanConfirmed = true
-            )
-            val updatedManifest = inventoryRepository.getManifest(manifestId).first()
-            val observations = scanRepository.getObservations(inspectionId).first()
-            val existingDiscs = discrepancyRepository.getDiscrepancies(inspectionId).first()
-            val result = verificationEngine.verify(inspectionId, updatedManifest, observations, existingDiscs)
-            discrepancyRepository.replaceDiscrepancies(inspectionId, result.discrepancies)
-            _statusMessage.value = "Confirmed $sku count = $observedQty${if (suspectedDamage) " (damage flagged)" else ""}"
-        }
+    fun loadSampleDemoManifest() = saveChange {
+        check(_manifestId.value == null) { "Start a new inspection to load a fresh demo." }
+        val sample = inventoryRepository.loadSampleManifest()
+        attachManifestToInspection(sample.id)
+        _statusMessage.value = "Loaded synthetic demo manifest (${sample.items.size} sample SKUs)."
+    }
+
+    fun confirmItemCount(sku: String, observedQty: Int, suspectedDamage: Boolean) = saveChange {
+        val manifestId = checkNotNull(_manifestId.value) { "Load a manifest first." }
+        require(observedQty in 0..999_999) { "Enter a count from 0 to 999999." }
+        inventoryRepository.updateItemObservation(manifestId, sku, observedQty, null, suspectedDamage, true)
+        val manifest = inventoryRepository.getManifest(manifestId).first()
+        val observations = scanRepository.getObservations(inspectionId).first()
+        val existing = discrepancyRepository.getDiscrepancies(inspectionId).first()
+        val result = verificationEngine.verify(inspectionId, manifest, observations, existing)
+        discrepancyRepository.replaceDiscrepancies(inspectionId, result.discrepancies)
+        _statusMessage.value = "Confirmed $sku count = $observedQty${if (suspectedDamage) " (damage flagged)" else ""}"
     }
 
     private suspend fun attachManifestToInspection(manifestId: String) {
-        val inspection = inspectionRepository.getInspection(inspectionId) ?: return
+        val inspection = inspectionRepository.getInspection(inspectionId) ?: error("Inspection not found.")
         inspectionRepository.updateInspection(inspection.copy(manifestId = manifestId))
         _manifestId.value = manifestId
         val manifest = inventoryRepository.getManifest(manifestId).first()
@@ -225,8 +214,8 @@ fun InventoryScreen(
             )
         },
         bottomBar = {
-            Box(Modifier.fillMaxWidth().padding(16.dp)) {
-                AccentButton(
+            Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp)) {
+                FieldProofActionButton(
                     text = "Start Scanning",
                     onClick = onStartScan,
                     modifier = Modifier.fillMaxWidth(),
@@ -330,12 +319,12 @@ fun InventoryScreen(
                     headline = "No manifest loaded",
                     subtext = "Import a CSV manifest (sku, product_name, barcode, expected_quantity, batch_number, expiry_date) or load the labelled sample demo.",
                     action = {
-                        AccentButton(
+                        FieldProofActionButton(
                             text = "Choose CSV File",
                             onClick = { csvLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "*/*")) }
                         )
                     },
-                    modifier = Modifier.fillMaxSize().padding(16.dp)
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
                 )
             } else if (state.filteredItems.isEmpty()) {
                 EmptyState(
@@ -349,7 +338,7 @@ fun InventoryScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("SKU · Name (tap to confirm count)", style = MaterialTheme.typography.labelSmall, color = OnSurface)
+                    Text("SKU · Tap to count", style = MaterialTheme.typography.labelSmall, color = OnSurface)
                     Text("Expected / Observed", style = MaterialTheme.typography.labelSmall, color = OnSurface)
                 }
                 HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(horizontal = 16.dp))
@@ -388,8 +377,8 @@ private fun InventoryItemRow(item: InventoryItem, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(item.sku, style = MaterialTheme.typography.labelSmall, color = OnSurface)
+            Column {
+                Text(item.sku, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = OnSurface)
                 if (item.humanConfirmed) {
                     Text("CONFIRMED", style = MaterialTheme.typography.labelSmall, color = Accent)
                 }
@@ -409,11 +398,10 @@ private fun InventoryItemRow(item: InventoryItem, onClick: () -> Unit) {
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${item.expectedQty}", style = MaterialTheme.typography.bodyMedium, color = OnSurface)
-            Text("/", style = MaterialTheme.typography.bodyMedium, color = OnSurface)
+        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
+            Text("Exp ${item.expectedQty}", style = MaterialTheme.typography.bodyMedium, color = OnSurface)
             Text(
-                observed?.toString() ?: "—",
+                observed?.let { "Obs $it" } ?: "—",
                 style = MaterialTheme.typography.bodyMedium,
                 color = when {
                     match -> Accent
@@ -452,7 +440,7 @@ private fun ManualCountConfirmDialog(
                 Text("${item.name} (Expected: ${item.expectedQty})")
                 OutlinedTextField(
                     value = qtyText,
-                    onValueChange = { input -> qtyText = input.filter { it.isDigit() }.take(6) },
+                    onValueChange = { input -> if (input.length <= 6 && input.all(Char::isDigit)) qtyText = input },
                     label = { Text("Observed physical quantity") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,

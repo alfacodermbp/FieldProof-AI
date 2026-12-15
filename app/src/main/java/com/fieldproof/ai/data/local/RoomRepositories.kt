@@ -212,6 +212,8 @@ class RoomInspectionRepository(
 
     private val dao = db.inspectionDao()
 
+    override suspend fun commitChanges(write: suspend () -> Unit) = db.withTransaction { write() }
+
     override fun getAllInspections(): Flow<List<Inspection>> =
         dao.observeAll().map { list -> list.map { it.toDomain() } }.flowOn(Dispatchers.IO)
 
@@ -224,7 +226,10 @@ class RoomInspectionRepository(
     }
 
     override suspend fun updateInspection(inspection: Inspection) = withContext(Dispatchers.IO) {
-        dao.upsert(inspection.copy(updatedAt = Instant.now()).toEntity())
+        // REPLACE deletes the parent and cascades through observations, evidence and decisions.
+        check(dao.update(inspection.copy(updatedAt = Instant.now()).toEntity()) == 1) {
+            "Inspection no longer exists."
+        }
     }
 
     override suspend fun deleteInspection(id: String) = withContext(Dispatchers.IO) {
@@ -283,7 +288,16 @@ class RoomInventoryRepository(
         runCatching {
             val fileName = resolveDisplayName(uri) ?: "Imported CSV Manifest"
             val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
-                val buffer = stream.readNBytes(CsvManifestParser.MAX_CSV_BYTES + 1)
+                val buffer = stream.buffered().use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(8192)
+                    while (output.size() <= CsvManifestParser.MAX_CSV_BYTES) {
+                        val count = input.read(chunk)
+                        if (count < 0) break
+                        output.write(chunk, 0, count)
+                    }
+                    output.toByteArray()
+                }
                 if (buffer.size > CsvManifestParser.MAX_CSV_BYTES) {
                     throw IllegalArgumentException("CSV file exceeds 2 MB size limit.")
                 }
@@ -313,19 +327,10 @@ class RoomInventoryRepository(
     }
 
     override suspend fun loadSampleManifest(): Manifest = withContext(Dispatchers.IO) {
-        val sample = SampleDatasetProvider.buildSampleManifest()
-        val existing = dao.getManifestOnce(SampleDatasetProvider.SAMPLE_MANIFEST_ID)
-        if (existing != null) {
-            refreshSampleBarcodesSafely()
-            val refreshedItems = dao.getItemsForManifestOnce(SampleDatasetProvider.SAMPLE_MANIFEST_ID)
-                .map { it.toDomain() }
-            if (refreshedItems.isNotEmpty()) {
-                return@withContext sample.copy(
-                    items = refreshedItems,
-                    importedAt = Instant.ofEpochMilli(existing.importedAtEpochMs)
-                )
-            }
-        }
+        // Counts live on manifest rows. Each new inspection needs a private copy.
+        val sample = SampleDatasetProvider.buildSampleManifest().copy(
+            id = "demo-${java.util.UUID.randomUUID()}"
+        )
         persistManifest(sample)
         sample
     }

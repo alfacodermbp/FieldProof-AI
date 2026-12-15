@@ -10,6 +10,22 @@ import java.time.LocalDate
 
 class VerificationEngineTest {
 
+    @Test
+    fun newestQrCountWinsInEitherOrderAndInvalidatesOldReview() {
+        val manifest = baseManifest(listOf(InventoryItem("SKU-A", "A", "0123", 5, null, null)))
+        val old = ScanObservation("1", "i", "SKU-A", null, "old.jpg", null, 3, Instant.EPOCH)
+        val latest = old.copy(id = "2", confirmedQty = 6, imageUri = "new.jpg", timestamp = Instant.EPOCH.plusSeconds(1))
+        val reviewed = engine.verify("i", manifest, listOf(old)).discrepancies.single().copy(humanConfirmed = true)
+        for (scans in listOf(listOf(old, latest), listOf(latest, old))) {
+            val result = engine.verify("i", manifest, scans, listOf(reviewed))
+            val mismatch = result.discrepancies.single { it.type == DiscrepancyType.QUANTITY_MISMATCH }
+            assertFalse(mismatch.humanConfirmed)
+            assertTrue(mismatch.details.contains("excess by 1"))
+            assertEquals(listOf("old.jpg", "new.jpg"), mismatch.evidenceUris)
+            assertEquals(5, result.totalVerifiedUnits)
+        }
+    }
+
     private val engine = VerificationEngine()
     private val refDate = LocalDate.of(2026, 12, 10)
 

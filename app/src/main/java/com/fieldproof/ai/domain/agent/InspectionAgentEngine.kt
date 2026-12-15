@@ -73,7 +73,13 @@ class InspectionAgentEngine(
 
         // PHASE 3: RETRIEVE relevant SOP passages
         val sopQuery = buildSopQuery(verifiedContext, deterministicProposal)
-        val retrievedSops = sopLookup.findRelevantSops(sopQuery, 3)
+        val retrievedSops = try {
+            sopLookup.findRelevantSops(sopQuery, 3)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
         val groundedBaseAction = deterministicProposal.copy(
             sopReference = retrievedSops.firstOrNull(),
             executionMode = AiExecutionMode.RULES_ONLY
@@ -86,7 +92,13 @@ class InspectionAgentEngine(
         if (localLlmAvailable && llmProvider != null) {
             val systemPrompt = buildSystemPrompt()
             val userPrompt = buildBoundedUserPrompt(verifiedContext, groundedBaseAction, retrievedSops)
-            val llmResult = llmProvider.proposeStructuredActionJson(systemPrompt, userPrompt)
+            val llmResult = try {
+                llmProvider.proposeStructuredActionJson(systemPrompt, userPrompt)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
             llmResult.onSuccess { rawJson ->
                 val validated = PromptSecurityGuard.validateModelActionJson(
                     rawModelResponse = rawJson,
@@ -232,6 +244,7 @@ class InspectionAgentEngine(
                 actionType = actionType,
                 targetSku = priorityDisc.itemSku,
                 evidenceIds = priorityDisc.evidenceUris,
+                discrepancyId = priorityDisc.id,
                 requiresHumanConfirmation = true,
                 executionMode = AiExecutionMode.RULES_ONLY
             )
@@ -240,7 +253,8 @@ class InspectionAgentEngine(
         // 3. Inspect next unverified SKU in manifest
         val nextUnscanned = manifest.items.firstOrNull { item ->
             item.observedQty == null && context.observations.none {
-                it.confirmedSku == item.sku || (!item.barcode.isNullOrBlank() && it.barcode == item.barcode)
+                it.confirmedQty != null && (it.confirmedSku.equals(item.sku, ignoreCase = true) ||
+                    (it.confirmedSku == null && !item.barcode.isNullOrBlank() && it.barcode == item.barcode))
             } && item.sku !in skippedSkus
         } ?: manifest.items.firstOrNull { item -> !item.humanConfirmed }
 
@@ -282,11 +296,16 @@ class InspectionAgentEngine(
     }
 
     private fun buildSopQuery(context: InspectionContext, proposal: AgentAction): String {
-        val terms = mutableListOf<String>()
-        proposal.targetSku?.let { sku ->
-            terms += sku
-            context.manifest?.items?.firstOrNull { it.sku == sku }?.name?.let { terms += it }
+        val issue = context.discrepancies.firstOrNull { it.id == proposal.discrepancyId }
+        // FTS only uses eight tokens. Keep procedure terms ahead of arbitrary product names.
+        when (issue?.type) {
+            DiscrepancyType.QUANTITY_MISMATCH -> return "quantity mismatch recount physical count"
+            DiscrepancyType.UNEXPECTED -> return "unexpected items quarantine"
+            DiscrepancyType.SUSPECTED_DAMAGE -> return "packaging damage crushed"
+            DiscrepancyType.MISSING -> return "missing stock physical count"
+            else -> Unit
         }
+        val terms = mutableListOf<String>()
         when (proposal.actionType) {
             AgentActionType.REQUEST_RESCAN -> terms += "barcode label rescan blur lighting"
             AgentActionType.VERIFY_BATCH_OR_EXPIRY -> terms += "batch number expiry date quarantine"
@@ -314,15 +333,16 @@ class InspectionAgentEngine(
         sops: List<SopReference>
     ): String {
         val sb = StringBuilder()
-        sb.append("Deterministic Proposal: type=${baseAction.actionType.name}, sku=${baseAction.targetSku ?: "NONE"}\n")
-        sb.append("Deterministic Summary: ${baseAction.explanation}\n")
+        sb.append("Deterministic Proposal: type=${baseAction.actionType.name}, sku=${PromptSecurityGuard.wrapUntrustedBlock("sku", baseAction.targetSku, 64)}\n")
+        sb.append("Deterministic Summary: ${PromptSecurityGuard.wrapUntrustedBlock("reason", baseAction.explanation)}\n")
         sb.append("Verified Discrepancies (${context.discrepancies.size}):\n")
         context.discrepancies.take(6).forEach { d ->
-            sb.append("- [${d.severity.name}] ${d.type.name} sku=${d.itemSku ?: "N/A"} confirmed=${d.humanConfirmed} expected=${d.expectedValue ?: "?"} observed=${d.observedValue ?: "?"} ids=${d.evidenceUris.take(2)}\n")
+            val details = "${d.severity.name} ${d.type.name} sku=${d.itemSku} expected=${d.expectedValue} observed=${d.observedValue} ids=${d.evidenceUris.take(2)}"
+            sb.appendLine(PromptSecurityGuard.wrapUntrustedBlock("finding", details))
         }
         if (context.observations.isNotEmpty()) {
             sb.append("Recent Scan Observations:\n")
-            context.observations.takeLast(3).forEach { obs ->
+            context.observations.sortedByDescending { it.timestamp }.take(3).forEach { obs ->
                 sb.append("- id=${obs.id} barcode=${PromptSecurityGuard.wrapUntrustedBlock("barcode", obs.barcode, 64)} ")
                 sb.append("ocr=${PromptSecurityGuard.wrapUntrustedBlock("ocr", obs.ocrText, 180)} ")
                 sb.append("quality=${obs.qualityIssues.joinToString(",") { it.name }}\n")
@@ -331,12 +351,12 @@ class InspectionAgentEngine(
         if (sops.isNotEmpty()) {
             sb.append("Retrieved SOP Passages:\n")
             sops.forEach { ref ->
-                sb.append("- doc=${ref.documentTitle} section=${ref.sectionTitle}: ")
+                sb.append(PromptSecurityGuard.wrapUntrustedBlock("reference", "${ref.documentTitle} / ${ref.sectionTitle}"))
                 sb.append(PromptSecurityGuard.wrapUntrustedBlock("sop", ref.snippet, 240)).append('\n')
             }
         }
         sb.append("Return concise grounded JSON refining the corrective action for the inspector.")
-        return sb.toString()
+        return sb.toString().take(6000)
     }
 
     /**

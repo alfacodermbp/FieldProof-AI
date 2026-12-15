@@ -190,8 +190,9 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
 
 @Composable
 private fun SettingsSectionHeader(title: String) {
+    HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(horizontal = 20.dp))
     Text(
-        title,
+        title.uppercase(),
         style = MaterialTheme.typography.labelSmall,
         color = Accent,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)

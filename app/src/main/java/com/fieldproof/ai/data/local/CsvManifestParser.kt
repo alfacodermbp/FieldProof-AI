@@ -136,11 +136,17 @@ object CsvManifestParser {
             if (qty == null) {
                 errors += CsvValidationIssue(rowNum, "expected_quantity", "Expected quantity '$qtyRaw' must be a valid integer.")
                 rowValid = false
+            } else if (qty > 999_999) {
+                errors += CsvValidationIssue(rowNum, "expected_quantity", "Quantity exceeds the six-digit count limit.")
+                rowValid = false
             } else if (qty < 0) {
                 errors += CsvValidationIssue(rowNum, "expected_quantity", "Negative quantity ($qty) is not allowed for SKU '${sku ?: "?"}'.")
                 rowValid = false
             }
-            if (barcode != null && !seenBarcodes.add(barcode)) {
+            val barcodeKey = barcode?.let {
+                if (it.length == 13 && it.startsWith('0') && it.all(Char::isDigit)) it.drop(1) else it.uppercase()
+            }
+            if (barcodeKey != null && !seenBarcodes.add(barcodeKey)) {
                 errors += CsvValidationIssue(rowNum, "barcode", "Duplicate barcode '$barcode'.")
                 rowValid = false
             }
@@ -168,6 +174,9 @@ object CsvManifestParser {
 
         if (errors.isNotEmpty()) {
             return CsvParseResult.Failure(errors)
+        }
+        if (items.sumOf { it.expectedQty.toLong() } > Int.MAX_VALUE) {
+            return CsvParseResult.Failure(listOf(CsvValidationIssue(0, "expected_quantity", "Total quantity exceeds supported range.")))
         }
         if (items.isEmpty()) {
             return CsvParseResult.Failure(listOf(CsvValidationIssue(0, "rows", "No valid inventory rows found.")))

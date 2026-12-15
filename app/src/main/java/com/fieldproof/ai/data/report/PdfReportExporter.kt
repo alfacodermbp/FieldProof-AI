@@ -55,14 +55,19 @@ class PdfReportExporter(private val context: Context) {
             // Coverage & Counts
             val items = report.manifest?.items.orEmpty()
             val matchedSkus = items.count { it.observedQty != null && it.observedQty == it.expectedQty }
-            val excessUnits = items.sumOf { ((it.observedQty ?: 0) - it.expectedQty).coerceAtLeast(0) }
-            val shortfallUnits = (report.totalExpected - report.totalVerified).coerceAtLeast(0)
+            val excessUnits = items.sumOf { ((it.observedQty ?: 0).toLong() - it.expectedQty).coerceAtLeast(0L) }
+            val shortfallUnits = items.sumOf { item ->
+                val counted = item.observedQty
+                if (counted == null) 0 else (item.expectedQty - counted).coerceAtLeast(0)
+            }
+            val uncounted = items.filter { it.observedQty == null }.sumOf { it.expectedQty }
             state.drawSubHeading("1. Verification Summary")
             state.drawKeyValue("Session Status", report.inspection.status.name)
             state.drawKeyValue("Manifest", report.manifest?.name ?: "None imported")
             state.drawKeyValue("Expected Units", report.totalExpected.toString())
             state.drawKeyValue("Verified Units", "${report.totalVerified} (Matched SKUs: $matchedSkus/${items.size})")
-            state.drawKeyValue("Shortfall / Excess", "$shortfallUnits short · $excessUnits excess")
+            state.drawKeyValue("Counted stock", "$shortfallUnits short · $excessUnits excess")
+            state.drawKeyValue("Awaiting count", "$uncounted expected units without a count")
             state.drawKeyValue("Verification Coverage", "${"%.1f".format(report.coveragePercent)}%")
             state.drawKeyValue("Discrepancies Logged", report.discrepancies.size.toString())
             state.space(10f)

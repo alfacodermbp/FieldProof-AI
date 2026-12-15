@@ -28,7 +28,7 @@ object ReportBuilder {
         generatedAt: Instant = Instant.now()
     ): InspectionReport {
         val totalExpected = manifest?.items?.sumOf { it.expectedQty.coerceAtLeast(0) } ?: 0
-        val obsBySku = observations
+        val obsBySku = observations.sortedBy { it.timestamp }
             .filter { !it.confirmedSku.isNullOrBlank() && it.confirmedQty != null }
             .associate { it.confirmedSku!!.trim().uppercase() to it.confirmedQty!! }
 
@@ -51,8 +51,8 @@ object ReportBuilder {
         } ?: 0
         val excessUnits = manifest?.items?.sumOf { item ->
             val obs = item.observedQty ?: obsBySku[item.sku.trim().uppercase()] ?: 0
-            (obs - item.expectedQty.coerceAtLeast(0)).coerceAtLeast(0)
-        } ?: 0
+            (obs.toLong() - item.expectedQty.coerceAtLeast(0)).coerceAtLeast(0L)
+        } ?: 0L
         val unexpectedCount = discrepancies.count { it.type == com.fieldproof.ai.domain.model.DiscrepancyType.UNEXPECTED }
         val confirmedDiscrepancies = discrepancies.count { it.confirmationStatus == ConfirmationStatus.CONFIRMED }
         val pendingDiscrepancies = discrepancies.count { it.confirmationStatus == ConfirmationStatus.PENDING }
@@ -69,11 +69,7 @@ object ReportBuilder {
             }
         }
 
-        val mode = if (actionLogs.any { it.executionMode == AiExecutionMode.LOCAL_LLM }) {
-            AiExecutionMode.LOCAL_LLM
-        } else {
-            AiExecutionMode.RULES_ONLY
-        }
+        val mode = actionLogs.maxByOrNull { it.timestamp }?.executionMode ?: AiExecutionMode.RULES_ONLY
 
         val evidenceUris = buildList {
             manifest?.items?.mapNotNull { it.imageUri }?.forEach { add(it) }
@@ -105,7 +101,7 @@ object ReportBuilder {
                 add("SYNTHETIC DEMO DATA: Generated against clearly labelled sample manifest data, not a commercial shipment.")
             }
             if (mode == AiExecutionMode.RULES_ONLY) {
-                add("AI Execution Mode: RULES_ONLY (deterministic verification + lexical SOP retrieval; no local LLM weights active).")
+                add("AI Execution Mode: RULES_ONLY (deterministic verification + lexical SOP retrieval; no accepted model output for the latest step).")
             }
             add("Physical unit counting and packaging damage classification require explicit human inspector confirmation in this MVP.")
             add("Expiry warnings apply only where label or manifest dates match unambiguous calendar formats.")
@@ -114,7 +110,9 @@ object ReportBuilder {
         return InspectionReport(
             inspectionId = inspection.id,
             inspection = inspection,
-            manifest = manifest,
+            manifest = manifest?.copy(items = manifest.items.map { item ->
+                item.copy(observedQty = item.observedQty ?: obsBySku[item.sku.trim().uppercase()])
+            }),
             totalExpected = totalExpected,
             totalVerified = totalVerified,
             discrepancies = discrepancies,

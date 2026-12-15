@@ -7,6 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.fieldproof.ai.ui.components.LocalMotionEnabled
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +62,19 @@ fun FieldProofNavGraph(
         .collectAsStateWithLifecycle(initialValue = PerformanceMetrics(null, null, null, null, null, null, null))
     val animationsEnabled = rememberAnimationsEnabled(settings.reducedMotion, metrics.thermalStatus)
 
+    CompositionLocalProvider(LocalMotionEnabled provides animationsEnabled) {
+        InspectionDestinations(navController, startDestination, container, modifier)
+    }
+}
+
+@Composable
+private fun InspectionDestinations(
+    navController: NavHostController,
+    startDestination: String,
+    container: AppContainer,
+    modifier: Modifier
+) {
+    val animationsEnabled = LocalMotionEnabled.current
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -103,6 +118,7 @@ fun FieldProofNavGraph(
                 container = container,
                 onNewInspection = { id -> navController.navigate(Routes.inventory(id)) },
                 onResumeInspection = { id -> navController.navigate(Routes.camera(id)) },
+                onOpenReport = { id -> navController.navigate(Routes.report(id)) },
                 onOpenHistory = { navController.navigate(Routes.HISTORY) },
                 onOpenSop = { navController.navigate(Routes.SOP_LIBRARY) },
                 onOpenDevLab = { navController.navigate(Routes.DEV_LAB) },
@@ -131,7 +147,12 @@ fun FieldProofNavGraph(
                 container = container,
                 onOpenAgent = { navController.navigate(Routes.agent(id)) },
                 onOpenDiscrepancy = { navController.navigate(Routes.discrepancy(id)) },
-                onFinish = { navController.navigate(Routes.report(id)) },
+                onFinish = {
+                    navController.navigate(Routes.report(id)) {
+                        popUpTo(Routes.HOME)
+                        launchSingleTop = true
+                    }
+                },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -174,6 +195,7 @@ fun FieldProofNavGraph(
         composable(Routes.HISTORY) {
             HistoryScreen(
                 container = container,
+                onOpenManifest = { id -> navController.navigate(Routes.inventory(id)) },
                 onOpenInspection = { id -> navController.navigate(Routes.report(id)) },
                 onResumeInspection = { id -> navController.navigate(Routes.camera(id)) },
                 onBack = { navController.popBackStack() }

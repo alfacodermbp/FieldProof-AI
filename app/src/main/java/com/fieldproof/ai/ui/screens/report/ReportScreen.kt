@@ -7,6 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
@@ -88,8 +92,12 @@ class ReportViewModel(
                         add(
                             TimelineEntry(
                                 timestamp = o.timestamp,
-                                title = "Evidence Captured: $label$qtyStr",
-                                detail = if (o.isDuplicateScan) "Duplicate barcode skipped" else "Verified local capture",
+                                title = "Observation: $label$qtyStr",
+                                detail = when {
+                                    o.imageUri == null -> "No photo attached"
+                                    o.qualityIssues.isNotEmpty() -> "Photo needs review"
+                                    else -> "Local photo attached"
+                                },
                                 isAlert = o.suspectedDamage || o.qualityIssues.isNotEmpty()
                             )
                         )
@@ -188,10 +196,7 @@ fun ReportScreen(
         }
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
-    val settings by container.settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
-    val metrics by container.aiEngineRepository.getPerformanceMetrics()
-        .collectAsStateWithLifecycle(initialValue = PerformanceMetrics(null, null, null, null, null, null, null))
-    val animationsEnabled = rememberAnimationsEnabled(settings.reducedMotion, metrics.thermalStatus)
+    val animationsEnabled = LocalMotionEnabled.current
 
     val savePdfLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
@@ -237,6 +242,8 @@ fun ReportScreen(
                             }
                             runCatching {
                                 context.startActivity(Intent.createChooser(shareIntent, "Share Inspection PDF"))
+                            }.onFailure {
+                                android.widget.Toast.makeText(context, "Sharing unavailable. Use Export PDF.", android.widget.Toast.LENGTH_LONG).show()
                             }
                         }
                     },
@@ -247,6 +254,7 @@ fun ReportScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReportContent(
     state: ReportUiState.Ready,
@@ -285,7 +293,7 @@ private fun ReportContent(
         ) {
             Surface(color = SurfaceElevated) {
                 Column(
-                    Modifier.fillMaxWidth().padding(28.dp),
+                    Modifier.fillMaxWidth().padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     VerifiedCircle(fraction = fraction, animationsEnabled = animationsEnabled)
@@ -294,20 +302,22 @@ private fun ReportContent(
                     Text(report.inspection.location.ifBlank { "No location" }, style = MaterialTheme.typography.bodyMedium, color = OnSurface)
                     Spacer(Modifier.height(10.dp))
                     StatusChip(
-                        label = "Mode: ${report.aiExecutionMode.name}",
+                        label = "${report.inspection.status.name.replace('_', ' ')} · ${report.aiExecutionMode.name}",
                         isActive = report.aiExecutionMode == AiExecutionMode.LOCAL_LLM
                     )
                 }
             }
 
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth().padding(20.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                StatItem("Verified", "$animVerified / ${report.totalExpected}")
+                StatItem("Matched units", "$animVerified / ${report.totalExpected}")
                 StatItem("Coverage", "${"%.0f".format(report.coveragePercent)}%")
                 StatItem("Critical", "$criticalCount", if (criticalCount > 0) Critical else Accent)
             }
+
+            ReportOverview(report, animationsEnabled)
 
             if (report.humanConfirmationSummary.isNotBlank()) {
                 Text(
@@ -421,6 +431,12 @@ private fun ReportContent(
                 }
             }
 
+            if (report.aiRecommendations.isNotEmpty()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Recommended actions", style = MaterialTheme.typography.titleMedium, color = Accent)
+                    report.aiRecommendations.forEach { Text(it, color = OnBackground) }
+                }
+            }
             if (report.sopReferences.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
                 Text("SOP Citations", style = MaterialTheme.typography.labelSmall, color = Accent, modifier = Modifier.padding(horizontal = 20.dp))
@@ -461,7 +477,7 @@ private fun ReportContent(
                     enabled = !state.isExporting,
                     modifier = Modifier.weight(1f)
                 )
-                AccentButton(
+                FieldProofActionButton(
                     text = if (state.isExporting) "Exporting…" else "Export PDF",
                     onClick = onExportPdf,
                     enabled = !state.isExporting,
@@ -492,7 +508,7 @@ private fun ExpectedObservedBarRow(item: InventoryItem, animationsEnabled: Boole
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(item.sku, style = MaterialTheme.typography.labelSmall, color = OnBackground)
-            Text("Obs $obs / Exp ${item.expectedQty}", style = MaterialTheme.typography.labelSmall, color = OnSurface)
+            Text("Obs ${item.observedQty ?: "—"} / Exp ${item.expectedQty}", style = MaterialTheme.typography.labelSmall, color = OnSurface)
         }
         Box(
             Modifier
@@ -528,22 +544,24 @@ private fun SeverityBreakdownBar(critical: Int, warning: Int, info: Int, modifie
 
 @Composable
 private fun VerifiedCircle(fraction: Float, animationsEnabled: Boolean) {
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
     val animated by animateFloatAsState(
-        targetValue = fraction.coerceIn(0f, 1f),
+        targetValue = if (entered || !animationsEnabled) fraction.coerceIn(0f, 1f) else 0f,
         animationSpec = if (animationsEnabled) tween(750, easing = FastOutSlowInEasing) else snap(),
         label = "report_circle"
     )
     Box(contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
             progress = { animated },
-            modifier = Modifier.size(100.dp),
+            modifier = Modifier.size(136.dp),
             color = Accent,
             trackColor = Surface,
             strokeWidth = 8.dp
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${(animated * 100).toInt()}%", style = MaterialTheme.typography.displayLarge, color = OnBackground)
-            Text("VERIFIED", style = MaterialTheme.typography.labelSmall, color = OnSurface)
+            Text("${"%.0f".format(fraction.coerceIn(0f, 1f) * 100)}%", style = MaterialTheme.typography.headlineMedium, color = OnBackground)
+            Text("MATCHED", style = MaterialTheme.typography.labelSmall, color = OnSurface)
         }
     }
 }
@@ -553,5 +571,85 @@ private fun StatItem(label: String, value: String, valueColor: Color = Accent) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleLarge, color = valueColor)
         Text(label, style = MaterialTheme.typography.labelSmall, color = OnSurface)
+    }
+}
+
+@Composable
+private fun ReportOverview(report: InspectionReport, motion: Boolean) {
+    val pager = rememberPagerState(pageCount = { 3 })
+    val scope = rememberCoroutineScope()
+    val tabs = listOf("Overview", "Evidence", "Actions")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row {
+            tabs.forEachIndexed { index, label ->
+                val active = index == pager.currentPage
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp)
+                        .selectable(active, role = androidx.compose.ui.semantics.Role.Tab) {
+                            scope.launch {
+                                if (motion) pager.animateScrollToPage(index) else pager.scrollToPage(index)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, color = if (active) Accent else OnSurface,
+                        style = MaterialTheme.typography.labelLarge)
+                    if (active) HorizontalDivider(Modifier.align(Alignment.BottomCenter), 2.dp, Accent)
+                }
+            }
+        }
+        HorizontalPager(state = pager, pageSpacing = 10.dp, modifier = Modifier.fillMaxWidth()) { page ->
+            Column(
+                Modifier.fillMaxWidth().graphicsLayer {
+                    if (motion) {
+                        val delta = (pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                        cameraDistance = 16f * density
+                        rotationY = 14f * delta
+                        scaleY = 1f - .09f * kotlin.math.abs(delta)
+                    }
+                }.background(Surface, RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(when (page) {
+                    0 -> report.inspection.status.name.replace('_', ' ')
+                    1 -> "Evidence files  /  ${report.evidenceUris.size}"
+                    else -> report.aiExecutionMode.name.replace('_', ' ')
+                }, style = MaterialTheme.typography.titleMedium, color = Accent)
+                when (page) {
+                    0 -> {
+                        Text("${report.totalVerified} / ${report.totalExpected} verified", color = OnBackground)
+                        val items = report.manifest?.items.orEmpty()
+                        if (items.isNotEmpty()) {
+                            val counted = items.mapNotNull { it.observedQty }
+                            Text("Units expected ${items.sumOf { it.expectedQty }}", color = OnSurface)
+                            Text("Units observed ${counted.sumOf { it.toLong() }.takeIf { counted.isNotEmpty() } ?: "pending"}", color = OnSurface)
+                        }
+                        Text("${report.discrepancies.size} discrepancies", color = OnBackground)
+                    }
+                    1 -> {
+                        if (report.evidenceUris.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(report.evidenceUris.size) { index ->
+                                    EvidenceThumbnail(report.evidenceUris[index], index)
+                                }
+                            }
+                        }
+                        val issues = report.discrepancies
+                        Text("Missing ${issues.count { it.type == DiscrepancyType.MISSING }}  /  Unexpected ${issues.count { it.type == DiscrepancyType.UNEXPECTED }}", color = OnBackground)
+                        Text("Quantity mismatches ${issues.count { it.type == DiscrepancyType.QUANTITY_MISMATCH }}", color = OnBackground)
+                        Text(report.humanConfirmationSummary, color = OnSurface)
+                    }
+                    else -> {
+                        val action = report.aiRecommendations.firstOrNull()
+                            ?: report.discrepancies.firstNotNullOfOrNull { it.recommendedAction }
+                        Text(action ?: "No recommendation recorded", color = OnBackground)
+                        Text("${report.sopReferences.size} SOP references", color = OnSurface)
+                        report.sopReferences.firstOrNull()?.let { Text(it.sectionTitle, color = Accent) }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }
